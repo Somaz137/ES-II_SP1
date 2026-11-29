@@ -26,9 +26,11 @@
     {% if tunnel_controls %}
     <div class="online-actions">
       <form id="online-retry" action="/online/retry" method="post"{% if tunnel.state not in ("failed", "off") %} hidden{% endif %}>
+        <input type="hidden" name="next" value="{{ request.path }}">
         <button class="btn" data-control>{{ "Start online access" if tunnel.state == "off" else "Retry online access" }}</button>
       </form>
       <form id="online-stop" action="/online/stop" method="post"{% if tunnel.state not in ("starting", "active") %} hidden{% endif %}>
+        <input type="hidden" name="next" value="{{ request.path }}">
         <button class="btn" data-control>Stop online access</button>
       </form>
     </div>

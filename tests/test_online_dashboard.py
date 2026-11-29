@@ -7,9 +7,9 @@ from room_store import RoomStore
 
 PASSWORD = "a long test password"
 BASE = "https://quiet-river.trycloudflare.com"
-PAGES = ["/", "/trends", "/events", "/limits", "/system"]
-CONTROLS = [("/profile", {"temp_c_low": 20, "temp_c_high": 27, "hold_s": 9}), ("/silence", {"token": "t"}),
-            ("/acknowledge", {"alert_id": "a"}), ("/signout", {})]
+PAGES = ["/", "/room/1/trends", "/room/1/events", "/room/1/limits", "/room/1/system"]
+CONTROLS = [("/room/1/profile", {"temp_c_low": 20, "temp_c_high": 27, "hold_s": 9}), ("/room/1/silence", {"token": "t"}),
+            ("/room/1/acknowledge", {"alert_id": "a"}), ("/signout", {})]
 
 
 class FakeTunnel:
@@ -54,11 +54,11 @@ def csrf(client, path="/signin"):
 
 def sign_in(client, password=PASSWORD, headers=None):
     token = csrf(client)
-    return client.post("/signin", data={"password": password, "csrf_token": token, "next": "/limits"},
+    return client.post("/signin", data={"password": password, "csrf_token": token, "next": "/room/1/limits"},
                        base_url=BASE, headers=headers or {})
 
 
-@pytest.mark.parametrize("path", PAGES + ["/api/room", "/signin"])
+@pytest.mark.parametrize("path", PAGES + ["/api/room/1", "/signin"])
 def test_online_pages_and_data_can_be_read_without_sign_in(online, path):
     client = online[0]
     response = client.get(path, base_url=BASE)
@@ -78,11 +78,11 @@ def test_online_controls_need_the_session_csrf_token(online):
     client, store = online[0], online[1]
     assert sign_in(client).status_code == 303
     form = {"temp_c_low": 20, "temp_c_high": 27, "hold_s": 9}
-    assert client.post("/profile", data=form, base_url=BASE).status_code == 403
-    assert client.post("/profile", data={**form, "csrf_token": "forged"}, base_url=BASE).status_code == 403
+    assert client.post("/room/1/profile", data=form, base_url=BASE).status_code == 403
+    assert client.post("/room/1/profile", data={**form, "csrf_token": "forged"}, base_url=BASE).status_code == 403
     assert store.load_profile() is None
-    token = csrf(client, "/limits")
-    assert client.post("/profile", data={**form, "csrf_token": token}, base_url=BASE).status_code == 303
+    token = csrf(client, "/room/1/limits")
+    assert client.post("/room/1/profile", data={**form, "csrf_token": token}, base_url=BASE).status_code == 303
     assert store.load_profile() == {"limits": {"temp_c": [20, 27]}, "hold_s": 9}
 
 
@@ -96,17 +96,17 @@ def test_sign_in_needs_its_csrf_token(online):
 def test_signed_in_session_expires_after_its_lifetime(online, monkeypatch):
     client = online[0]
     sign_in(client)
-    token = csrf(client, "/limits")
+    token = csrf(client, "/room/1/limits")
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + 9 * 3600)
-    response = client.post("/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE)
+    response = client.post("/room/1/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE)
     assert response.status_code == 403
 
 
 def test_sign_in_and_out_are_recorded_without_secrets(online):
     client, store, secret, _ = online
     assert sign_in(client, "wrong password").status_code == 401
-    assert sign_in(client).headers["Location"].endswith("/limits")
+    assert sign_in(client).headers["Location"].endswith("/room/1/limits")
     token = csrf(client, "/")
     assert client.post("/signout", data={"csrf_token": token}, base_url=BASE).status_code == 303
     events = store.events()
@@ -114,7 +114,7 @@ def test_sign_in_and_out_are_recorded_without_secrets(online):
     text = repr(events)
     for hidden in (PASSWORD, "wrong password", secret["password_hash"], secret["secret_key"]):
         assert hidden not in text
-    assert client.post("/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE).status_code == 403
+    assert client.post("/room/1/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE).status_code == 403
 
 
 def test_sign_in_is_rate_limited_per_client(online):
@@ -133,7 +133,7 @@ def test_sign_in_is_rate_limited_per_client(online):
 
 def test_online_origin_sends_protective_headers(online):
     client = online[0]
-    for path in ("/", "/api/room", "/signin"):
+    for path in ("/", "/api/room/1", "/signin"):
         headers = client.get(path, base_url=BASE).headers
         assert headers["Cache-Control"] == "no-store"
         assert headers["X-Frame-Options"] == "DENY"
@@ -161,7 +161,7 @@ def test_pages_have_no_inline_script_or_style(online, path):
 def test_no_secret_appears_in_pages_or_data(online):
     client, _, secret, _ = online
     sign_in(client)
-    texts = [client.get(path, base_url=BASE).get_data(as_text=True) for path in PAGES + ["/api/room", "/signin"]]
+    texts = [client.get(path, base_url=BASE).get_data(as_text=True) for path in PAGES + ["/api/room/1", "/signin"]]
     for text in texts:
         for hidden in (PASSWORD, secret["password_hash"], secret["secret_key"]):
             assert hidden not in text
@@ -169,30 +169,30 @@ def test_no_secret_appears_in_pages_or_data(online):
 
 def test_anonymous_online_view_locks_controls_with_words(online):
     client = online[0]
-    page = client.get("/limits", base_url=BASE).get_data(as_text=True)
+    page = client.get("/room/1/limits", base_url=BASE).get_data(as_text=True)
     assert "Sign in to save limits" in page and "Sign in to silence alarm" in page
     assert "Sign in to acknowledge" in page
     assert re.search(r"<button[^>]*data-control[^>]*disabled", page)
-    assert 'href="/signin?next=/limits"' in page and "Sign out" not in page
-    online_state = client.get("/api/room", base_url=BASE).json["online"]
+    assert 'href="/signin?next=/room/1/limits"' in page and "Sign out" not in page
+    online_state = client.get("/api/room/1", base_url=BASE).json["online"]
     assert online_state["state"] == "active" and online_state["url"] is None
-    assert BASE not in client.get("/system", base_url=BASE).get_data(as_text=True)
+    assert BASE not in client.get("/room/1/system", base_url=BASE).get_data(as_text=True)
 
 
 def test_signed_in_online_view_has_controls_and_the_link(online):
     client = online[0]
     sign_in(client)
-    page = client.get("/limits", base_url=BASE).get_data(as_text=True)
+    page = client.get("/room/1/limits", base_url=BASE).get_data(as_text=True)
     assert "Sign in to save limits" not in page and "Signed in" in page and "Sign out" in page
     assert not re.search(r"<button[^>]*data-control[^>]*disabled", page)
-    assert client.get("/api/room", base_url=BASE).json["online"]["url"] == BASE + "/"
+    assert client.get("/api/room/1", base_url=BASE).json["online"]["url"] == BASE + "/"
 
 
 def test_cross_site_posts_are_refused_online(online):
     client = online[0]
     sign_in(client)
-    token = csrf(client, "/limits")
-    response = client.post("/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE,
+    token = csrf(client, "/room/1/limits")
+    response = client.post("/room/1/profile", data={"hold_s": 9, "csrf_token": token}, base_url=BASE,
                            headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 403
 
@@ -202,13 +202,13 @@ def test_local_origin_has_no_sign_in_and_keeps_controls(tmp_path):
     from dashboard import create_app
 
     client = create_app(tmp_path / "room.sqlite3", tunnel=FakeTunnel()).test_client()
-    page = client.get("/system").get_data(as_text=True)
+    page = client.get("/room/1/system").get_data(as_text=True)
     assert "Sign in" not in page and "View-only link active" in page and BASE in page
     assert "Copy link" in page
     assert client.get("/signin").status_code == 404
-    assert client.post("/profile", data={"hold_s": 9}).status_code == 303
-    assert client.get("/api/room").json["online"]["url"] == BASE + "/"
-    assert "Content-Security-Policy" not in client.get("/").headers
+    assert client.post("/room/1/profile", data={"hold_s": 9}).status_code == 303
+    assert client.get("/api/room/1").json["online"]["url"] == BASE + "/"
+    assert "Content-Security-Policy" not in client.get("/room/1/").headers
 
 
 @pytest.mark.parametrize("state, words", [
@@ -227,7 +227,7 @@ def test_local_system_page_shows_the_tunnel_state(tmp_path, state, words):
     from dashboard import create_app
 
     tunnel = FakeTunnel(**state)
-    page = create_app(tmp_path / "room.sqlite3", tunnel=tunnel).test_client().get("/system").get_data(as_text=True)
+    page = create_app(tmp_path / "room.sqlite3", tunnel=tunnel).test_client().get("/room/1/system").get_data(as_text=True)
     assert words in page
 
 
@@ -299,7 +299,7 @@ def test_local_system_page_has_retry_and_stop_controls(tmp_path, state, shown):
     pytest.importorskip("flask")
     from dashboard import create_app
 
-    page = create_app(tmp_path / "r.sqlite3", tunnel=FakeTunnel(state)).test_client().get("/system").get_data(
+    page = create_app(tmp_path / "r.sqlite3", tunnel=FakeTunnel(state)).test_client().get("/room/1/system").get_data(
         as_text=True)
     forms = re.findall(r'(<form[^>]*action="/online/(retry|stop)"[^>]*>)(.*?)</form>', page, re.S)
     assert {name for _, name, _ in forms} == {"retry", "stop"}
@@ -317,7 +317,7 @@ def test_local_retry_and_stop_start_and_stop_the_tunnel(tmp_path):
     tunnel = FakeTunnel("failed", url=None, reason="cloudflared stopped (exit code 1)")
     client = create_app(tmp_path / "r.sqlite3", tunnel=tunnel).test_client()
     response = client.post("/online/retry")
-    assert response.status_code == 303 and response.headers["Location"].endswith("/system")
+    assert response.status_code == 303 and response.headers["Location"].endswith("/room/1/system")
     assert tunnel.calls == ["start"]
     assert client.post("/online/stop").status_code == 303 and tunnel.calls == ["start", "stop"]
 
@@ -338,7 +338,7 @@ def test_without_a_tunnel_there_are_no_online_controls(tmp_path):
     from dashboard import create_app
 
     client = create_app(tmp_path / "r.sqlite3").test_client()
-    assert not local_controls(client.get("/system").get_data(as_text=True))
+    assert not local_controls(client.get("/room/1/system").get_data(as_text=True))
     assert client.post("/online/retry").status_code == 404
 
 
@@ -353,9 +353,9 @@ def test_online_origin_refuses_retry_and_stop_even_signed_in(tmp_path):
                         tunnel=tunnel).test_client()
     assert client.post("/online/retry", base_url=BASE).status_code == 403
     sign_in(client)
-    page = client.get("/system", base_url=BASE).get_data(as_text=True)
+    page = client.get("/room/1/system", base_url=BASE).get_data(as_text=True)
     assert not local_controls(page)
-    token = csrf(client, "/limits")
+    token = csrf(client, "/room/1/limits")
     for path in ("/online/retry", "/online/stop"):
         assert client.post(path, data={"csrf_token": token}, base_url=BASE).status_code == 403
     assert tunnel.calls == []
@@ -363,14 +363,14 @@ def test_online_origin_refuses_retry_and_stop_even_signed_in(tmp_path):
 
 def test_online_occupancy_override_needs_sign_in_and_records_online(online):
     client, store = online[0], online[1]
-    assert client.post("/occupancy", data={"mode": "occupied"}, base_url=BASE).status_code == 403
+    assert client.post("/room/1/occupancy", data={"mode": "occupied"}, base_url=BASE).status_code == 403
     token = csrf(client)
-    assert client.post("/occupancy", data={"mode": "occupied", "csrf_token": token},
+    assert client.post("/room/1/occupancy", data={"mode": "occupied", "csrf_token": token},
                        base_url=BASE).status_code == 403
     assert store.read("occupancy_override") is None
     sign_in(client)
     token = csrf(client, "/")
-    assert client.post("/occupancy", data={"mode": "not_occupied", "csrf_token": token},
+    assert client.post("/room/1/occupancy", data={"mode": "not_occupied", "csrf_token": token},
                        base_url=BASE).status_code == 303
     stored = store.read("occupancy_override")
     assert stored["mode"] == "not_occupied" and stored["set_from"] == "online"
@@ -378,9 +378,9 @@ def test_online_occupancy_override_needs_sign_in_and_records_online(online):
 
 def test_online_occupancy_buttons_are_disabled_until_sign_in(online):
     client = online[0]
-    page = client.get("/", base_url=BASE).get_data(as_text=True)
-    form = re.search(r'<form[^>]*action="/occupancy".*?</form>', page, re.S).group(0)
+    page = client.get("/room/1/", base_url=BASE).get_data(as_text=True)
+    form = re.search(r'<form[^>]*action="/room/1/occupancy".*?</form>', page, re.S).group(0)
     assert form.count("disabled") == 3
     sign_in(client)
-    page = client.get("/", base_url=BASE).get_data(as_text=True)
-    assert "disabled" not in re.search(r'<form[^>]*action="/occupancy".*?</form>', page, re.S).group(0)
+    page = client.get("/room/1/", base_url=BASE).get_data(as_text=True)
+    assert "disabled" not in re.search(r'<form[^>]*action="/room/1/occupancy".*?</form>', page, re.S).group(0)

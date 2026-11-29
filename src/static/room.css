@@ -353,3 +353,16 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .not-watched { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s20); padding: var(--s40); text-align: center; background: var(--red); color: #fff; }
 .not-watched-title { font-size: clamp(2rem, 8vw, 4.5rem); font-weight: 800; letter-spacing: .04em; }
 .not-watched-text { font-size: clamp(1.1rem, 3vw, 1.75rem); font-weight: 600; max-width: 40ch; }
+
+/* All rooms page and the SIMULATED mark */
+.sim-banner { background: var(--amber-tint); color: var(--amber); border-bottom: 1px solid var(--amber-line); padding: 8px 24px; }
+.room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+.room-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px; color: var(--ink); text-decoration: none; border-left: 6px solid var(--primary); }
+.room-card[data-tone="red"] { border-left-color: var(--red); background: var(--red-tint); }
+.room-card[data-tone="amber"] { border-left-color: var(--amber); }
+.room-card:hover { border-color: var(--primary); }
+.room-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.room-name { font-size: var(--s20); font-weight: 700; }
+.room-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; width: 100%; }
+.room-facts dt { color: var(--muted); font-size: var(--s12); }
+.room-facts dd { font-weight: 600; }

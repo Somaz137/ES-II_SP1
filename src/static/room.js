@@ -2,6 +2,8 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const PAGE = document.body.dataset.page;
+// This page belongs to one room: its id picks the data and its name is shown in the top bar.
+const ROOM_ID = document.body.dataset.roomId, ROOM_NAME = document.body.dataset.roomName;
 // Online without sign-in: controls stay visible but disabled, with words.
 const LOCKED = "locked" in document.body.dataset;
 const PATIENT = ["temp_c", "humidity_pct"];
@@ -178,7 +180,7 @@ function occupancyView(status, current, since) {
 }
 function renderTop(v) {
   const {status, current, since, profile} = v;
-  $("profile-label").textContent = "Room 01" + (profile?.label ? " · " + profile.label : "");
+  $("profile-label").textContent = ROOM_NAME + (profile?.label ? " · " + profile.label : "");
   if (!status) { setTone($("connection-dot"), "none"); $("connection").textContent = "Waiting for monitor"; }
   else if (current) { setTone($("connection-dot"), "green"); $("connection").textContent = "Monitor live · " + ago(since); }
   else { setTone($("connection-dot"), "red"); $("connection").textContent = "Monitor overdue · last update " + ago(since); }
@@ -725,9 +727,9 @@ function renderSystem(v) {
 // ---------- refresh loop ----------
 let latest = null, refreshSeconds = 10, refreshId = 0, timer = null;
 function apiUrl() {
-  if (PAGE === "events") return "/api/room?limit=50";
-  if (PAGE === "trends") return "/api/room?limit=20&window=" + trendWindow;
-  return "/api/room?limit=20";
+  if (PAGE === "events") return `/api/room/${ROOM_ID}?limit=50`;
+  if (PAGE === "trends") return `/api/room/${ROOM_ID}?limit=20&window=` + trendWindow;
+  return `/api/room/${ROOM_ID}?limit=20`;
 }
 // ---------- online access ----------
 // The server words the state line and help (dashboard.tunnel_words); only the tone is chosen here.
@@ -851,7 +853,7 @@ function wire() {
       $("older").textContent = "Loading older events";
       try {
         const oldest = eventList[eventList.length - 1].id;
-        const response = await fetch(`/api/room?events_before=${oldest}&limit=50`, {cache: "no-store"});
+        const response = await fetch(`/api/room/${ROOM_ID}?events_before=${oldest}&limit=50`, {cache: "no-store"});
         if (!response.ok) throw new Error("unavailable");
         const data = await response.json();
         mergeEvents(data.events);

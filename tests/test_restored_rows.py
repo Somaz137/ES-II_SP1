@@ -110,8 +110,8 @@ def test_dashboard_accepts_the_restored_token(tmp_path):
     path = tmp_path / "room.sqlite3"
     store, client = RoomStore(path), create_app(path).test_client()
     store.write("status", {"updated_at": time.time(), "restored_id": "r1", "restored": [{"kind": "dust"}]})
-    assert client.post("/acknowledge", data={"alert_id": "other"}).status_code == 409
-    assert client.post("/acknowledge", data={"alert_id": "r1"}).status_code == 303
+    assert client.post("/room/1/acknowledge", data={"alert_id": "other"}).status_code == 409
+    assert client.post("/room/1/acknowledge", data={"alert_id": "r1"}).status_code == 303
     assert store.read("communication_ack") == "r1"
 
 

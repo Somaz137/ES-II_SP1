@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All rooms · Room Environment Safety Control</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='room.css') }}">
+<script defer src="{{ url_for('static', filename='rooms.js') }}"></script>
+</head>
+<body data-page="all_rooms"{% if locked %} data-locked{% endif %}>
+<a class="skip" href="#content">Skip to page content</a>
+<div class="frame">
+  <aside class="side" aria-label="Room Safety">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Room Safety</div>
+    <nav class="nav" aria-label="Pages">
+      <a href="/" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v9H4z"/></svg><span>All rooms</span></a>
+    </nav>
+    <div class="side-foot">
+      <span class="online" id="online-foot">{% include "online_foot.html" %}</span>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <h1>All rooms</h1>
+      {% if online %}
+      {% if signed_in %}
+      <form class="top-auth" action="/signout" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <span class="st">Signed in</span><span class="top-sep" aria-hidden="true">·</span><button class="btn-link">Sign out</button>
+      </form>
+      {% else %}
+      <a class="btn top-auth" href="/signin?next=/">Sign in</a>
+      {% endif %}
+      {% endif %}
+    </header>
+    <main class="content content-rooms" id="content" tabindex="-1">
+      <p class="meta" id="rooms-note" aria-live="polite">Rooms with alerts come first.</p>
+      <div class="room-grid" id="room-grid">
+        {% for card in cards %}
+        <a class="card room-card" href="{{ card.url }}" data-tone="{{ card.tone }}" data-room-id="{{ card.id }}">
+          <span class="room-head"><span class="room-name">{{ card.name }}</span>{% if card.simulated %}<span class="chip" data-tone="amber">SIMULATED</span>{% endif %}</span>
+          <span class="chip room-state" data-tone="{{ 'green' if card.tone == 'calm' else card.tone }}">{{ card.state }}</span>
+          <dl class="room-facts">
+            <div><dt>Temperature</dt><dd>{{ card.temp_text }}</dd></div>
+            <div><dt>Humidity</dt><dd>{{ card.humidity_text }}</dd></div>
+            <div><dt>Dust</dt><dd>{{ card.dust_text }}</dd></div>
+            <div><dt>Occupancy</dt><dd>{{ card.occupancy_text }}</dd></div>
+          </dl>
+        </a>
+        {% else %}
+        <p class="meta">No rooms yet. Add one with <code>monitor.py --add-room</code>.</p>
+        {% endfor %}
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

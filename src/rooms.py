@@ -159,7 +159,10 @@ def seed_demo(registry):
     if registry.list():
         return
     for name in DEMO_ROOMS:
-        room = registry.add(name, SIMULATED, None)
+        try:
+            room = registry.add(name, SIMULATED, None)
+        except ValueError:  # the monitor and the dashboard may seed at the same time
+            continue
         registry.store(room.id).save_profile(DEMO_PROFILE)
 
 
@@ -195,3 +198,14 @@ class FixedRegistry:
         if self._store is None:
             self._store = RoomStore(self.path)
         return self._store
+
+
+class BroadcastEvents:
+    """Events that belong to no one room (sign-in, online access) go to every room's event list."""
+
+    def __init__(self, registry):
+        self.registry = registry
+
+    def add_event(self, kind, message, now=None):
+        for room in self.registry.list():
+            self.registry.store(room.id).add_event(kind, message, now)

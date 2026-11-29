@@ -16,7 +16,7 @@
     <h2>Room occupancy</h2>
     <p class="meta" id="occupancy-detail">Waiting for the monitor</p>
   </div>
-  <form class="seg" id="occupancy-form" action="/occupancy" method="post" role="group" aria-label="Set room occupancy">
+  <form class="seg" id="occupancy-form" action="/room/{{ room.id }}/occupancy" method="post" role="group" aria-label="Set room occupancy">
     <input type="hidden" name="next" value="{{ request.path }}">
     {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
     {% for value, label in [("auto", "Automatic (camera)"), ("occupied", "Occupied"), ("not_occupied", "Not occupied")] %}
@@ -41,7 +41,7 @@
   <article class="card events-card">
     <div class="card-head"><h2>Recent events</h2></div>
     <ul class="ev" id="recent-events"><li class="ev-empty">No events yet.</li></ul>
-    <a class="link" href="/events">View all events</a>
+    <a class="link" href="/room/{{ room.id }}/events">View all events</a>
   </article>
 </section>
 {% endblock %}

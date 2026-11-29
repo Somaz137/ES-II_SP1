@@ -368,15 +368,15 @@ BLOCK = {"saved_at": None, "accuracy": None, "last_request_at": None,
 
 def test_api_health_carries_the_bsec_state(app_store):
     client, store = app_store
-    assert client.get("/api/room").json["health"]["bsec_state"]["state"] == "unknown"
+    assert client.get("/api/room/1").json["health"]["bsec_state"]["state"] == "unknown"
     store.write("status", {"updated_at": time.time(), "bsec_state": BLOCK})
-    entry = client.get("/api/room").json["health"]["bsec_state"]
+    entry = client.get("/api/room/1").json["health"]["bsec_state"]
     assert entry["state"] == "not_saved" and entry["text"] == "Bosch calibration not saved yet"
     saved_at = time.time() - 60
     store.write("status", {"updated_at": time.time(), "bsec_state": {
         **BLOCK, "saved_at": saved_at, "accuracy": 3, "last_request_at": saved_at,
         "last_reply_reason": "no saved state", "last_restore_ok": True}})
-    entry = client.get("/api/room").json["health"]["bsec_state"]
+    entry = client.get("/api/room/1").json["health"]["bsec_state"]
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(saved_at))
     assert entry["state"] == "saved"
     assert entry["text"] == f"Bosch calibration saved: {stamp}, accuracy 3"
@@ -386,7 +386,7 @@ def test_api_health_carries_the_bsec_state(app_store):
 
 def test_system_page_has_the_bosch_calibration_row(app_store):
     client, _ = app_store
-    page = client.get("/system").get_data(as_text=True)
+    page = client.get("/room/1/system").get_data(as_text=True)
     assert 'id="path-bsec_state"' in page and "Bosch calibration" in page
     script = (Path(__file__).resolve().parents[1] / "src" / "static/room.js").read_text(encoding="utf-8")
     assert 'pathRow("bsec_state"' in script
@@ -413,11 +413,11 @@ def test_dashboard_api_survives_an_impossible_saved_at(app_store, tmp_path, save
     path.write_text(json.dumps({"saved_at": saved_at, "bsec_version": VERSION, "accuracy": 3,
                                 "state": FULL}), encoding="utf-8")
     store.write("status", {"updated_at": time.time(), "bsec_state": BsecStateKeeper(path).block()})
-    response = client.get("/api/room")
+    response = client.get("/api/room/1")
     assert response.status_code == 200
     assert response.json["health"]["bsec_state"]["text"] == "Bosch calibration not saved yet"
     # A status block written by anything else with such a time does not break the API either.
     store.write("status", {"updated_at": time.time(), "bsec_state": {**BLOCK, "saved_at": saved_at}})
-    response = client.get("/api/room")
+    response = client.get("/api/room/1")
     assert response.status_code == 200
     assert response.json["health"]["bsec_state"]["state"] == "not_saved"

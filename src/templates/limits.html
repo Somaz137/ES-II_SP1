@@ -4,7 +4,7 @@
   <h2 id="limits-title">Limits for this patient</h2>
   <p class="help">An alert is raised when a value stays outside its limits for the sustained time while the room is occupied. Leave both limits blank to switch a measurement off.</p>
   {% if error %}<div class="form-error" role="alert"><p><strong>The limits were not saved.</strong> {{ error }}</p></div>{% endif %}
-  <form method="post" action="{{ url_for('profile') }}" id="profile-form" novalidate>
+  <form method="post" action="{{ url_for('profile', room_id=room.id) }}" id="profile-form" novalidate>
     <input type="hidden" name="next" value="/limits">
     {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endif %}
     <fieldset class="plain"{% if locked %} disabled{% endif %}>
@@ -39,7 +39,7 @@
     </div>
     <div class="acts">
       <button class="btn btn-primary" data-control{% if locked %} disabled{% endif %}>{{ "Sign in to save limits" if locked else "Save limits" }}</button>
-      {% if locked %}<a class="btn btn-text" href="/signin?next=/limits">Sign in</a>{% else %}<a class="btn btn-text" href="/limits">Discard changes</a>{% endif %}
+      {% if locked %}<a class="btn btn-text" href="/signin?next=/room/{{ room.id }}/limits">Sign in</a>{% else %}<a class="btn btn-text" href="/room/{{ room.id }}/limits">Discard changes</a>{% endif %}
     </div>
     </fieldset>
   </form>

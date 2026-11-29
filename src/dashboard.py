@@ -8,6 +8,7 @@ import sys
 import threading
 import math
 from pathlib import Path
+import re
 import time
 from uuid import uuid4
 
@@ -17,16 +18,22 @@ from occupancy_override import MODES
 from online_auth import (SECRET_FILE, LoginLimiter, check_password, new_csrf_token, prompt_password, read_secret,
                          tokens_match, write_secret)
 
-from room_store import (DEFAULT_DB, DEMO_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
-                        RoomStore, validate_label)
+from room_store import (DEFAULT_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
+                        validate_label)
+from rooms import SIMULATED, BroadcastEvents, FixedRegistry, Room, open_registry
 from air_quality import index_buckets
 from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, SYSTEM_DEFAULTS, load_online_settings
 
 
-# (endpoint, path, title) for each page, in navigation order.
+# (endpoint, path after /room/<id>, title) for each page of one room, in navigation order.
 PAGES = [("index", "/", "Overview"), ("trends", "/trends", "Trends"), ("events", "/events", "Events"),
          ("limits", "/limits", "Patient limits"), ("system", "/system", "System")]
-PAGE_PATHS = {path for _, path, _ in PAGES}
+# The pages a form may return to: All rooms, or a page of one room. Nothing else, so no open redirect.
+NEXT_PAGE = re.compile(r"/|/room/[0-9]+(?:/(?:trends|events|limits|system)?)?")
+# Card order on the All rooms page: red first, then amber, then calm.
+TONE_ORDER = {"red": 0, "amber": 1, "calm": 2}
+OCCUPANCY_WORDS = {"occupied": "Occupied", "not_occupied": "Not occupied", "no_camera": "No camera",
+                   "unknown": "Unknown"}
 # System estimates that have an alert. The air quality index has none; it follows the dust value.
 ALERTING_SYSTEM = ("dust_ugm3",)
 # Trend window name: (span in seconds, bucket size in seconds). Readings are kept 30 days.
@@ -258,16 +265,68 @@ def system_health(status, now):
     }
 
 
+def room_card(room, status, now):
+    """One card of the All rooms page: the room's alarm tone, its words and its latest values."""
+    timing = effective_timing(status)
+    updated = status.get("updated_at") if isinstance(status, dict) else None
+    age = now - updated if isinstance(updated, (int, float)) and not isinstance(updated, bool) else None
+    reading = (status or {}).get("last_reading") if isinstance(status, dict) else None
+    reading = reading if isinstance(reading, dict) else {}
+    dust = (status or {}).get("dust_ugm3") if isinstance(status, dict) else None
+    current = age is not None and age <= timing["status_stale_after_s"]
+    alerts = []
+    if current:
+        alerts = [f"{entry.get('name', 'Limit')} {'below' if entry.get('direction') == 'low' else 'above'} limit"
+                  for entry in status.get("limit_alerts") or []]
+        if status.get("communication_alert_active") and status.get("communication_timed_out"):
+            alerts.append("No contact with the board")
+        if status.get("sensor_alert_active"):
+            alerts.append("Temperature and humidity readings are missing")
+        if (status.get("dust") or {}).get("alert_active"):
+            alerts.append("Dust readings are missing")
+        if status.get("camera_fault_active"):
+            alerts.append("Camera checks are failing")
+    if age is None:
+        tone, state = "amber", "No monitor status"
+    elif age > timing["not_watched_after_s"]:
+        tone, state = "red", "Not watched: monitor is not running"
+    elif not current:
+        tone, state = "amber", "Monitor overdue"
+    elif alerts:
+        tone, state = "red", alerts[0] + (f" (+{len(alerts) - 1})" if len(alerts) > 1 else "")
+    elif status.get("limit_pending") or status.get("restored"):
+        tone, state = "amber", "Needs a look"
+    else:
+        tone, state = "calm", "All clear"
+    value = dust.get("value") if current and isinstance(dust, dict) else None
+    temp = reading.get("temp_c") if current else None
+    humidity = reading.get("humidity_pct") if current else None
+    occupancy = status.get("occupancy") if current else None
+
+    def text(number, digits, unit):
+        return "—" if number is None else f"{number:.{digits}f} {unit}"
+    return {"id": room.id, "name": room.name, "simulated": room.simulated, "url": f"/room/{room.id}/",
+            "tone": tone, "state": state, "age_s": age,
+            "temp_c": temp, "humidity_pct": humidity, "dust_ugm3": value, "occupancy": occupancy,
+            "temp_text": text(temp, 1, "°C"), "humidity_text": text(humidity, 0, "%"),
+            "dust_text": text(value, 0, "µg/m³"), "occupancy_text": OCCUPANCY_WORDS.get(occupancy, "—")}
+
+
 def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel=None, session_hours=8,
-               limiter=None):
+               limiter=None, registry=None):
     """The local origin (full controls), or with `online` the origin cloudflared points at.
+
+    `registry` lists the rooms. Without it, `path` is the data file of one room (a development aid and
+    the tests); with `demo` that room is simulated.
 
     Online, every request counts as remote: reading is open, and every POST needs a signed-in
     session and its CSRF token. `secret` holds the password hash and the session key.
     """
     app = Flask(__name__)
-    store = RoomStore(path)
-    trend_cache = {}  # window -> (cached at, series)
+    if registry is None:
+        registry = FixedRegistry(Room(1, "Room 1", SIMULATED if demo else "single-room", None), path)
+    broadcast = BroadcastEvents(registry)
+    trend_cache = {}  # (room id, window) -> (cached at, series)
     lifetime_s = session_hours * 3600
     if online:
         if not secret:
@@ -333,7 +392,14 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             if origin and origin.rstrip("/") != request.host_url.rstrip("/"):
                 abort(403)
 
-    def current_status():
+    def room_of(room_id):
+        """The room and its data file, or 404 for a room that does not exist or was removed."""
+        room = registry.get(room_id)
+        if room is None:
+            abort(404)
+        return room, registry.store(room_id)
+
+    def current_status(store):
         """The stored status if it is a mapping and not overdue, otherwise None."""
         status = store.read("status")
         status = status if isinstance(status, dict) else {}
@@ -343,62 +409,83 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             return None
         return status
 
-    def load_profile():
+    def load_profile(store):
         try:
             return store.load_profile(), None
         except (OSError, ValueError) as error:
             return None, str(error)
 
-    def render_page(endpoint, **context):
-        profile, profile_error = load_profile()
-        return render_template(("overview" if endpoint == "index" else endpoint) + ".html", page=endpoint, pages=PAGES, demo=demo,
+    def render_page(endpoint, room, store, **context):
+        profile, profile_error = load_profile(store)
+        return render_template(("overview" if endpoint == "index" else endpoint) + ".html", page=endpoint, pages=PAGES,
+                               room=room, simulated=room.simulated,
                                charts=SERIES, metrics=METRICS, system_metrics={key: SYSTEM_METRICS[key] for key in ALERTING_SYSTEM},
                                profile=profile, profile_error=profile_error,
                                label=(profile or {}).get("label", ""), **context)
 
-    def last_profile_change():
+    def last_profile_change(store):
         """Time of the newest profile change among the recent events, if any."""
         for event in store.events(None, EVENT_LIMIT_MAX):
             if event["kind"] == "profile_changed":
                 return event["at"]
         return None
 
-    def render_limits(error=None, form=None, field_errors=None):
-        profile, profile_error = load_profile()
+    def render_limits(room, store, error=None, form=None, field_errors=None):
+        profile, profile_error = load_profile(store)
         saved = profile or {"limits": {}, "hold_s": ""}
         fields = {"hold_s": saved["hold_s"], "label": saved.get("label", "")}
         for metric in METRICS:
             fields[metric + "_low"], fields[metric + "_high"] = saved["limits"].get(metric, ["", ""])
         if form is not None:
             fields = {key: form.get(key, "") for key in fields}
-        return render_page("limits", fields=fields, error=error or profile_error,
+        return render_page("limits", room, store, fields=fields, error=error or profile_error,
                            field_errors=field_errors or {}, label_max=LABEL_MAX,
-                           changed_at=last_profile_change(), in_force=in_force(profile))
+                           changed_at=last_profile_change(store), in_force=in_force(profile))
+
+    def room_cards():
+        """One card for each room, red first, then amber, then calm; rooms of one tone keep their order."""
+        now = time.time()
+        cards = []
+        for room in registry.list():
+            try:
+                status = registry.store(room.id).read("status")
+            except Exception:  # one room's file cannot be read: its card says so, the others show
+                status = None
+            cards.append(room_card(room, status if isinstance(status, dict) else None, now))
+        return sorted(cards, key=lambda card: (TONE_ORDER[card["tone"]], card["id"]))
 
     @app.get("/")
-    def index():
-        return render_page("index")
+    def all_rooms():
+        return render_template("all_rooms.html", cards=room_cards(), page="all_rooms")
 
-    @app.get("/trends")
-    def trends():
-        return render_page("trends")
+    @app.get("/api/rooms")
+    def rooms_data():
+        return jsonify(rooms=room_cards(), now=time.time(), timing=effective_timing(None), online=tunnel_state())
 
-    @app.get("/events")
-    def events():
-        return render_page("events")
+    @app.get("/room/<int:room_id>/")
+    def index(room_id):
+        return render_page("index", *room_of(room_id))
 
-    @app.get("/limits")
-    def limits():
-        return render_limits()
+    @app.get("/room/<int:room_id>/trends")
+    def trends(room_id):
+        return render_page("trends", *room_of(room_id))
 
-    @app.get("/system")
-    def system():
-        return render_page("system")
+    @app.get("/room/<int:room_id>/events")
+    def events(room_id):
+        return render_page("events", *room_of(room_id))
 
-    def back(default="index"):
-        """The page a form was posted from, if it is one of ours; otherwise `default`."""
+    @app.get("/room/<int:room_id>/limits")
+    def limits(room_id):
+        return render_limits(*room_of(room_id))
+
+    @app.get("/room/<int:room_id>/system")
+    def system(room_id):
+        return render_page("system", *room_of(room_id))
+
+    def back(room_id):
+        """The page a form was posted from, if it is one of ours; otherwise this room's Overview."""
         target = request.form.get("next", "")
-        return target if target in PAGE_PATHS else url_for(default)
+        return target if NEXT_PAGE.fullmatch(target) else url_for("index", room_id=room_id)
 
     def query_int(name, default):
         text = request.args.get(name)
@@ -408,13 +495,14 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             abort(400)
         return int(text)
 
-    @app.get("/api/room")
-    def room_data():
+    @app.get("/api/room/<int:room_id>")
+    def room_data(room_id):
+        room, store = room_of(room_id)
         before = query_int("events_before", None)
         limit = min(query_int("limit", 50), EVENT_LIMIT_MAX)
         now = time.time()
         status = store.read("status")
-        profile, profile_error = load_profile()
+        profile, profile_error = load_profile(store)
         events = store.events(before, limit)
         more = bool(events) and bool(store.events(events[-1]["id"], 1))
         def limit_checked(key):
@@ -428,14 +516,14 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         if span is None:
             abort(400)
         window = request.args.get("window", "24h")
-        hit = trend_cache.get(window)
+        hit = trend_cache.get((room_id, window))
         keep_s = effective_timing(status)["trends_cache_s"]
         if window in CACHED_WINDOWS and hit and cache_clock() - hit[0] < keep_s:
             series = dict(hit[1])
         else:
             series = store.trends(now, span_s=span, bucket_s=bucket)
             if window in CACHED_WINDOWS:
-                trend_cache[window] = (cache_clock(), dict(series))
+                trend_cache[(room_id, window)] = (cache_clock(), dict(series))
         # The index is not stored. It is worked out from the dust series, with the table the
         # monitor published, so the chart and the tile use one rule.
         table = (((status or {}).get("air_quality") or {}).get("breakpoints")
@@ -446,7 +534,8 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
                   for key, (name, unit) in SERIES.items()}
         if profile is not None:
             profile = {**profile, "label": profile.get("label", "")}
-        return jsonify(status=status, profile=profile, profile_error=profile_error, trends=trends,
+        return jsonify(room={"id": room.id, "name": room.name, "simulated": room.simulated},
+                       status=status, profile=profile, profile_error=profile_error, trends=trends,
                        events=events, events_has_more=more, health=system_health(status, now),
                        timing=effective_timing(status), online=tunnel_state(), now=now)
 
@@ -454,12 +543,12 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         def render_signin(error=None, code=200):
             target = request.values.get("next", "")
             return render_template("signin.html", error=error,
-                                   next=target if target in PAGE_PATHS else "/"), code
+                                   next=target if NEXT_PAGE.fullmatch(target) else "/"), code
 
         @app.get("/signin")
         def signin():
             if signed_in():
-                return redirect(url_for("index"), code=303)
+                return redirect(url_for("all_rooms"), code=303)
             return render_signin()
 
         @app.post("/signin")
@@ -472,22 +561,22 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
                 return render_signin(f"Too many failed sign-ins. Try again in {minutes} min.", 429)
             if not check_password(secret, request.form.get("password", "")):
                 limiter.failed(client)
-                store.add_event("online_signin_failed", "Online sign-in failed")
+                broadcast.add_event("online_signin_failed", "Online sign-in failed")
                 return render_signin("The password is not correct.", 401)
             limiter.succeeded(client)
             session.clear()
             session.permanent = True
             session["signed_in_at"] = time.time()
             session["csrf"] = new_csrf_token()
-            store.add_event("online_signed_in", "Signed in online")
+            broadcast.add_event("online_signed_in", "Signed in online")
             target = request.form.get("next", "")
-            return redirect(target if target in PAGE_PATHS else url_for("index"), code=303)
+            return redirect(target if NEXT_PAGE.fullmatch(target) else url_for("all_rooms"), code=303)
 
         @app.post("/signout")
         def signout():
             session.clear()
-            store.add_event("online_signed_out", "Signed out online")
-            return redirect(url_for("index"), code=303)
+            broadcast.add_event("online_signed_out", "Signed out online")
+            return redirect(url_for("all_rooms"), code=303)
 
     def local_tunnel():
         """Starting and stopping the tunnel is for this computer only, never the online origin."""
@@ -497,30 +586,40 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             abort(404)
         return tunnel
 
+    def back_to_system():
+        """The System page the button was pressed on; the first room's if the form does not say."""
+        target = request.form.get("next", "")
+        if NEXT_PAGE.fullmatch(target) and target.endswith("/system"):
+            return target
+        rooms = registry.list()
+        return url_for("system", room_id=rooms[0].id) if rooms else url_for("all_rooms")
+
     @app.post("/online/retry")
     def online_retry():
         local_tunnel().start()
-        return redirect(url_for("system"), code=303)
+        return redirect(back_to_system(), code=303)
 
     @app.post("/online/stop")
     def online_stop():
         local_tunnel().stop()
-        return redirect(url_for("system"), code=303)
+        return redirect(back_to_system(), code=303)
 
-    @app.post("/profile")
-    def profile():
+    @app.post("/room/<int:room_id>/profile")
+    def profile(room_id):
+        room, store = room_of(room_id)
         try:
             store.save_profile(parse_profile_form(request.form))
         except ProfileFormError as error:
-            return render_limits(str(error), request.form, error.fields), 400
+            return render_limits(room, store, str(error), request.form, error.fields), 400
         except ValueError as error:
-            return render_limits(str(error), request.form), 400
+            return render_limits(room, store, str(error), request.form), 400
         except OSError:
-            return render_limits("Could not save the patient profile.", request.form), 503
-        return redirect(url_for("limits"), code=303)
+            return render_limits(room, store, "Could not save the patient profile.", request.form), 503
+        return redirect(url_for("limits", room_id=room_id), code=303)
 
-    @app.post("/acknowledge")
-    def acknowledge():
+    @app.post("/room/<int:room_id>/acknowledge")
+    def acknowledge(room_id):
+        room, store = room_of(room_id)
         status = store.read("status")
         status = status if isinstance(status, dict) else {}
         token = request.form.get("alert_id")
@@ -534,12 +633,13 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
                 or time.time() - updated > effective_timing(status)["status_stale_after_s"]):
             abort(409)
         store.write("communication_ack", token)
-        return redirect(back(), code=303)
+        return redirect(back(room_id), code=303)
 
-    @app.post("/silence")
-    def silence():
-        """Ask the monitor to silence the buzzer for the limit alerts shown."""
-        status = current_status()
+    @app.post("/room/<int:room_id>/silence")
+    def silence(room_id):
+        """Ask the monitor to silence the buzzer of this room for the limit alerts shown."""
+        room, store = room_of(room_id)
+        status = current_status(store)
         if status is None:
             abort(409, description="No current monitor status. The alarm was not silenced.")
         alarm = status.get("alarm")
@@ -551,17 +651,18 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         if request.form.get("token") != current:
             abort(409, description="The active limit alerts changed. Reload the page and try again.")
         store.write("alarm_silence", current)
-        return redirect(back(), code=303)
+        return redirect(back(room_id), code=303)
 
-    @app.post("/occupancy")
-    def occupancy():
-        """Store a manual occupancy request for the monitor; mode auto returns to the camera."""
+    @app.post("/room/<int:room_id>/occupancy")
+    def occupancy(room_id):
+        """Store a manual occupancy request for this room; mode auto returns to the camera."""
+        room, store = room_of(room_id)
         mode = request.form.get("mode")
         if mode not in MODES:
             abort(400, description="Unknown occupancy setting. Nothing was changed.")
         store.write("occupancy_override", {"mode": mode, "set_at": time.time(),
                                            "set_from": "online" if online else "local", "id": uuid4().hex})
-        return redirect(back(), code=303)
+        return redirect(back(room_id), code=303)
 
     return app
 
@@ -596,13 +697,15 @@ def report_tunnel_change(state):
     print(f"Online access: {word}" + (f" · {detail}" if detail else ""), flush=True)
 
 
-def start_online(path, demo, secret, settings):
+def start_online(path, demo, secret, settings, registry=None):
     """Serve the online origin on 127.0.0.1 and start cloudflared; returns the tunnel, or None."""
     from werkzeug.serving import make_server
 
     from online_tunnel import BoundedLog, Tunnel, tunnel_command
 
-    store = RoomStore(path)
+    # Online events belong to no one room: every room's event list gets them.
+    store = BroadcastEvents(registry) if registry is not None else FixedRegistry(
+        Room(1, "Room 1", SIMULATED if demo else "single-room", None), path).store(1)
 
     def changed(state):
         record_tunnel_change(store, state)
@@ -615,7 +718,7 @@ def start_online(path, demo, secret, settings):
                     public_url=settings["online_public_url"], waits=settings["online_retry_waits_s"],
                     log=BoundedLog(log_path), on_change=changed)
     app = create_app(path, demo=demo, online=True, secret=secret, tunnel=tunnel,
-                     session_hours=settings["online_session_hours"])
+                     session_hours=settings["online_session_hours"], registry=registry)
     try:
         server = make_server("127.0.0.1", settings["online_port"], app, threaded=True)
     except OSError as error:
@@ -637,8 +740,9 @@ def start_online(path, demo, secret, settings):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path)
-    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--db", type=Path, help="Development: one room on this data file, no room registry")
+    parser.add_argument("--rooms-db", type=Path, help="The room registry file (default src/rooms.sqlite3)")
+    parser.add_argument("--demo", action="store_true", help="The three simulated rooms of monitor.py --demo")
     parser.add_argument("--online", action="store_true",
                         help="also serve the view-only online origin and start a cloudflared tunnel")
     parser.add_argument("--set-password", action="store_true", help="set the online sign-in password and exit")
@@ -653,7 +757,8 @@ def main(argv=None):
             return 1
         print(f"Online password saved as a hash in {args.secret}. Restart dashboard.py --online to use it.")
         return 0
-    path = args.db or (DEMO_DB if args.demo else DEFAULT_DB)
+    path = args.db or DEFAULT_DB
+    registry = None if args.db else open_registry(demo=args.demo, path=args.rooms_db)
     tunnel = None
     if args.online:
         try:
@@ -666,8 +771,8 @@ def main(argv=None):
             print("Online access was not started: no online password is set. Run python src/dashboard.py "
                   "--set-password, then start again with --online. The local dashboard runs now.")
         elif settings:
-            tunnel = start_online(path, args.demo, secret, settings)
-    create_app(path, demo=args.demo, tunnel=tunnel).run(host="127.0.0.1", port=LOCAL_DASHBOARD_PORT)
+            tunnel = start_online(path, args.demo, secret, settings, registry)
+    create_app(path, demo=args.demo, tunnel=tunnel, registry=registry).run(host="127.0.0.1", port=LOCAL_DASHBOARD_PORT)
     return 0
 
 
