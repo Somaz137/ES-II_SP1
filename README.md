@@ -133,9 +133,10 @@ The patient limits (temperature and humidity) are not in these files. A nurse se
 
 ## Credits
 
-- Group members: TODO (group)
-- Group number and case study number: TODO (group)
-- Course: NVIDIA Edge Computing Bootcamp, Intelligent Healthcare case studies.
+- Group members: Rimaz Choudhary (2024-MC-08); Syed Dayyan Ali (2024-MC-13); Javeria Sheraz (2024-MC-35)
+- Group number: Group 8
+- Case study number: 8 
+- Course: MCT-336 Embedded Systems-II
 - Sources: Bosch BSEC2 and BME68x libraries, Sharp GP2Y1010AU0F datasheet, OpenCV zoo YOLOX person model (Apache 2.0), US EPA Air Quality Index technical document. See the references in the [report](report/report.md#references).
 
 ## More documents
