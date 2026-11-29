@@ -36,62 +36,127 @@ The wiring and the pin table are in the [system reference](report/reference_file
 
 ## Software and setup
 
-- OS: Ubuntu 22.04. Python: 3.10.12.
-- Python packages are pinned in `requirements.txt` (numpy, opencv-python, pyserial, Flask, PyYAML, pytest).
-- A Chrome or Firefox browser for the dashboard.
+- **OS:** Ubuntu 22.04 (or NVIDIA Jetson with JetPack 6).
+- **Python:** 3.10.12.
+- **Dependencies:** Pinned in `requirements.txt` (`numpy`, `opencv-python`, `pyserial`, `Flask`, `PyYAML`, `pytest`).
+- **Browser:** Chrome or Firefox for viewing the dashboard.
 
-```text
-git clone https://github.com/Somaz137/ES-II_SP1.git
-cd ES-II_SP1
-python3 -m venv env
-env/bin/python -m pip install -r requirements.txt
-env/bin/python src/tools/check_setup.py
-```
+Run each step one at a time in your terminal:
 
-`check_setup.py` prints the platform, the Python version and the package versions. It does not need a board or a camera.
-The camera person model is needed only for a real camera. Download it once with `env/bin/python src/tools/get_person_model.py`. The demo does not need it.
+1. **Get the project and enter the folder** (use `unzip Group08_<CaseStudyName>.zip && cd Group08_<CaseStudyName>` if running from the submitted zip):
 
-## How to run
+   ```bash
+   git clone [https://github.com/Somaz137/ES-II_SP1.git](https://github.com/Somaz137/ES-II_SP1.git) && cd ES-II_SP1
+   ```
 
-Run the monitor and the dashboard in two terminals. Use `env/bin/python` in the project folder.
+2. **Create an isolated virtual environment:**
 
-1. Add the rooms. Room 1 is real (use the names from `ls /dev/serial/by-id/` and `ls /dev/v4l/by-id/`). Rooms 2 and 3 are simulated.
+   ```bash
+   python3 -m venv env
+   ```
 
-   ```text
+3. **Install the required Python packages:**
+
+   ```bash
+   env/bin/python -m pip install -r requirements.txt
+   ```
+
+4. **Verify the environment setup** (prints OS, Python, and package versions; no hardware needed):
+
+   ```bash
+   env/bin/python src/tools/check_setup.py
+   ```
+
+5. *(Optional — only needed when using a real USB/laptop webcam, not needed for `--demo`)* **Download the person-detection model:**
+
+   ```bash
+   env/bin/python src/tools/get_person_model.py
+   ```
+
+## How to run (with hardware)
+
+Run the monitor and dashboard in two separate terminals from the project root folder.
+
+1. **Find your connected ESP32-S3 board and webcam device paths:**
+
+   ```bash
+   ls /dev/serial/by-id/ /dev/v4l/by-id/
+   ```
+
+2. **Register the rooms** (Room 1 uses real hardware; Rooms 2 and 3 run simulated):
+
+   ```bash
    env/bin/python src/monitor.py --add-room "Room 1" --board /dev/serial/by-id/usb-Espressif_ESP32-S3-... --camera /dev/v4l/by-id/usb-...-video-index0
+   ```
+
+   ```bash
    env/bin/python src/monitor.py --add-room "Room 2" --board simulated
+   ```
+
+   ```bash
    env/bin/python src/monitor.py --add-room "Room 3" --board simulated
    ```
 
-2. Start the monitor in terminal 1: `env/bin/python src/monitor.py`
-3. Start the dashboard in terminal 2: `env/bin/python src/dashboard.py`
-4. Open http://127.0.0.1:5000. Set the patient limits on the "Patient limits" page of each room. The project gives no limits.
+3. **Open Terminal 1** and start the live monitor:
 
-You can also add and remove rooms on the Rooms page of the dashboard.
-To start at boot with systemd, see the [system reference](report/reference_files/SYSTEM_REFERENCE.md#start-at-boot-and-restart-after-a-fault-systemd). To get online access (view-only, with sign-in), see [Online access](report/reference_files/SYSTEM_REFERENCE.md#online-access-opt-in-sign-in-needed).
+   ```bash
+   env/bin/python src/monitor.py
+   ```
+
+4. **Open Terminal 2** and start the web dashboard:
+
+   ```bash
+   env/bin/python src/dashboard.py
+   ```
+
+5. **Open the dashboard in your browser** (or launch it from a terminal):
+
+   ```bash
+   xdg-open [http://127.0.0.1:5000](http://127.0.0.1:5000)
+   ```
+
+   Set the patient limits on the **Patient limits** page of each room (the system ships with no default patient limits in live mode).
+
+You can also add or remove rooms on the **Rooms** page of the dashboard. To start at boot with `systemd`, see the [system reference](report/reference_files/SYSTEM_REFERENCE.md#start-at-boot-and-restart-after-a-fault-systemd). For opt-in view-only online access, see [Online access](report/reference_files/SYSTEM_REFERENCE.md#online-access-opt-in-sign-in-needed).
 
 ## How to run the demo (synthetic, no hardware)
 
-```text
-env/bin/python src/monitor.py --demo
-env/bin/python src/dashboard.py --demo
-```
+Follow these three steps in order to reproduce the full demonstration with no sensors or camera attached:
 
-Run each command in its own terminal. Then open http://127.0.0.1:5000.
+1. **Open Terminal 1** in the project folder and start the simulated monitor:
 
-What you see:
+   ```bash
+   env/bin/python src/monitor.py --demo
+   ```
 
-- The All rooms page has three cards for three simulated rooms. Every room page says "SIMULATED".
-- About 18 s after the start, the temperature goes above the example limit (27 C). At about 27 s the alert shows, and "Silence alarm" works. At about 60 s the value is back in range. This repeats every 90 s.
-- The demo has its own files (`src/rooms-demo.sqlite3` and `src/room-demo-<id>.*`). Git ignores them. Delete them to start fresh.
-- To see the "not watched" cover, stop the monitor and wait 60 s.
+2. **Open Terminal 2** in the project folder and start the web dashboard:
 
-The serial lines of the simulated board are in `data/serial_sample.txt`. See [data/README.md](data/README.md). Screenshots of the demo are in [demo/](demo/).
+   ```bash
+   env/bin/python src/dashboard.py --demo
+   ```
+
+3. **Open your browser** to view the live dashboard:
+
+   ```bash
+   http://127.0.0.1:5000
+   ```
+
+
+**What you should see:**
+
+- The **All rooms** page shows three cards (`Room 1`, `Room 2`, and `Room 3`), each marked **SIMULATED** with distinct default upper temperature limits (`26 °C`, `29 °C`, and `33 °C`).
+- About 18 s after startup, simulated temperature rises above Room 1's `26 °C` limit; at ~27 s the alert banner fires and **Silence alarm** becomes active. At ~60 s readings return to range, repeating on a 90 s cycle.
+- Demo state is stored separately in `src/rooms-demo.sqlite3` and `src/room-demo-<id>.*` (ignored by Git). Delete those files to reset the demo to initial defaults.
+- To test the red **"not watched"** safety cover, stop Terminal 1 (`Ctrl+C`) and wait 60 s.
+
+Sample serial frames are in `data/serial_sample.txt` (see [data/README.md](data/README.md)), and reference screenshots are in [demo/](demo/).
 
 ## How to run the tests
 
-```text
-env/bin/python -m pytest -q
+Run the automated offline test suite (no hardware required):
+
+```bash
+env/bin/python -m pytest -q tests/
 ```
 
 The tests need no hardware. Expect a line like `1187 passed` (the number grows with the project). A saved run is in `tests/test_output.txt`.
