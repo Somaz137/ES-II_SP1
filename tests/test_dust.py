@@ -291,3 +291,53 @@ def test_no_baseline_until_a_bucket_has_enough_readings():
     assert baseline.value(9) is None
     baseline.add(900, 12)
     assert baseline.value(12) == 900
+
+
+# ---- CR-15: rebuild the baseline from the stored values at start ----
+
+def stored_rows(start, end, step=3, mv=900.0):
+    return [(float(at), mv + (at % 5)) for at in range(start, end, step)]
+
+
+def test_rebuild_gives_same_baseline_as_live_feed():
+    from dust import DustBaseline
+    rows = stored_rows(0, 1200)
+    live = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    for at, mv in rows:
+        live.add(mv, at)
+    rebuilt = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    rebuilt.rebuild(rows, now=1200)
+    assert rebuilt.value(1200) == live.value(1200) is not None
+
+
+def test_restart_gap_does_not_clear_rebuilt_baseline():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    baseline.rebuild(stored_rows(0, 1200), now=1200)
+    expected = baseline.value(1200)
+    baseline.add(950, 1500)  # the monitor was down for 300 s, far over gap_s
+    assert baseline.value(1500) == expected
+    baseline.add(950, 1700)  # a gap after the first live record clears as usual
+    assert baseline.value(1700) is None
+
+
+def test_rebuild_with_too_few_rows_waits_like_live():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    baseline.rebuild(stored_rows(900, 1200), now=1200)  # 5 minutes of data
+    assert baseline.value(1200) is None
+    for at in range(1203, 1520, 3):
+        baseline.add(900, at)
+    assert baseline.value(1520) is not None  # the run began at 900, so 600 s are over
+    empty = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    empty.rebuild([], now=1200)
+    assert empty.value(1200) is None
+
+
+def test_rebuild_ignores_rows_older_than_window():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=600, min_s=60, gap_s=60)
+    old = [(float(at), 500.0) for at in range(0, 300, 3)]  # lower, but outside the window
+    new = stored_rows(2000, 2400)
+    baseline.rebuild(old + new + [(3000.0, 100.0)], now=2400)  # a row in the future is ignored too
+    assert baseline.value(2400) > 800

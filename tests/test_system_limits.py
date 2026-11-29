@@ -468,3 +468,33 @@ def test_real_baseline_ignores_one_low_dust_reading(tmp_path, monkeypatch):
     assert block["state"] == "current"
     assert block["baseline_mv"] > 750
     assert block["value"] < 15 and block["level"] in ("Good", "Moderate")
+
+
+def test_session_rebuilds_the_baseline_from_stored_dust_rows(tmp_path):
+    """CR-15: after a restart the estimate shows at once when the stored 24 h has a long enough run."""
+    import time as clock_module
+    from room_store import RoomStore
+    from room_session import RoomSession
+    store = RoomStore(tmp_path / "r.sqlite3")
+    wall = 1_000_000.0
+    store.publish({}, [("dust_mv", wall - 1200 + at, 900.0 + at % 3) for at in range(0, 1200, 3)], [], wall)
+    session = RoomSession(store, system=system(min_s=600))
+    session.rebuild_baseline(wall_now=wall, mono_now=5000.0)
+    assert session.baseline.value(5000.0) is not None
+    # A row dated in the future (a clock jump) is not used.
+    store.publish({}, [("dust_mv", wall + 999, 100.0)], [], wall)
+    again = RoomSession(store, system=system(min_s=600))
+    again.rebuild_baseline(wall_now=wall, mono_now=5000.0)
+    assert again.baseline.value(5000.0) == session.baseline.value(5000.0)
+
+
+def test_estimate_shows_at_once_after_restart_with_stored_values(tmp_path):
+    """CR-15: the "waiting for first measurement" status of a new start does not clear the rebuilt baseline."""
+    room = Room(tmp_path, settings=system(min_s=600))
+    room.store.publish({}, [("dust_mv", 100000 + at, 900.0) for at in range(0, 1200, 3)], [], 101200)
+    room.state = create_monitoring_state(1200, 120, 120)
+    room.session.rebuild_baseline(wall_now=101200, mono_now=1200)
+    waiting = room.step(1201, reading())
+    assert waiting["dust"]["status"] == "waiting_for_first_measurement"
+    block = room.step(1500, reading(), dust_mv=1000)["dust_ugm3"]  # the restart took 300 s
+    assert block["state"] == "current" and block["baseline_mv"] == 900

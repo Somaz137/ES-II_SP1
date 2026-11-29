@@ -324,6 +324,16 @@ class RoomSession:
                 "value": index, "band": index_word(index, table), "dust_ugm3": dust_block["value"],
                 "limit": None, "hold_s": None, "breakpoints": table}
 
+    def rebuild_baseline(self, wall_now, mono_now):
+        """At start: fill the dust baseline from the stored dust_mv rows of the last window (CR-15).
+
+        Stored times are wall-clock times; the baseline uses the monotonic clock, so each row is
+        moved by its age. A row dated after now (a clock jump) is dropped by the baseline.
+        """
+        window = self.system["dust"]["baseline_window_s"]
+        rows = self.store.raw_readings("dust_mv", wall_now - window, wall_now)
+        self.baseline.rebuild([(mono_now - (wall_now - at), mv) for at, mv in rows], mono_now)
+
     def update_dust(self, dust, now, wall, occupancy):
         """Baseline, estimate and system-limit check for the dust record. Returns events, block, samples."""
         settings = self.system["dust"]
@@ -336,8 +346,10 @@ class RoomSession:
         if new:
             samples.append(("dust_mv", wall - dust["age_s"], dust["sensor_mv"]))
             self.last_dust = dust_at
-        if dust["status"] != "fresh":
-            self.baseline.reset()  # a dust fault: the clean-air baseline starts again
+        if dust["status"] not in ("fresh", "waiting_for_first_measurement"):
+            # A dust fault: the clean-air baseline starts again. Waiting at start is not a fault,
+            # so the baseline rebuilt from the stored values stays.
+            self.baseline.reset()
         elif new:
             self.baseline.add(dust["sensor_mv"], dust_at)
         baseline = self.baseline.value(dust_at) if current else None

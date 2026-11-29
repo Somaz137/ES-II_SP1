@@ -106,7 +106,8 @@ class DustBaseline:
     The baseline exists only after an unbroken run of fresh records lasting
     min_s. Two records more than gap_s apart (a long gap, not one lost record),
     or reset() on a dust fault, clear everything. A shorter gap neither clears the
-    history nor restarts the run. The history is in memory only: a restart starts again.
+    history nor restarts the run. The history is in memory; at start, rebuild() fills it again
+    from the stored values.
     """
 
     def __init__(self, window_s, min_s, gap_s, bucket_s=60):
@@ -118,6 +119,20 @@ class DustBaseline:
     def reset(self):
         self.buckets.clear()
         self.run_start = self.last_at = None
+
+    def rebuild(self, rows, now):
+        """Fill the baseline from stored (at, dust_mv) rows, at on the same clock as now.
+
+        The rows pass the same rules as live records (a gap over gap_s clears, the run must last
+        min_s). Rows outside the last window_s, or after now (a clock jump), are ignored.
+        The gap between the last stored row and the first live record is the restart itself,
+        so it does not clear the rebuilt baseline.
+        """
+        self.reset()
+        for at, sensor_mv in sorted(rows):
+            if now - self.window_s < at <= now:
+                self.add(sensor_mv, at)
+        self.last_at = None  # the first live record may be far away: that gap is the restart
 
     def add(self, sensor_mv, at):
         """Record one fresh voltage at monotonic time `at`."""

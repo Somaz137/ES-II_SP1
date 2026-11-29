@@ -77,6 +77,9 @@ def main():
     timing["fault_check_interval_s"] = runtime["fault_check_interval_s"]
     session = RoomSession(store, demo=args.demo, timing=timing, system=system,
                           alarm=AlarmTracker(runtime["alarm_confirm_timeout_s"]))
+    if not args.demo:
+        # The dust baseline comes from the stored values, so a restart does not lose it (CR-15).
+        session.rebuild_baseline(time.time(), time.monotonic())
     if args.demo and not store.profile_path.exists() and store.load_profile() is None:
         store.save_profile({"limits": {"temp_c": [20, 27]}, "hold_s": 9})
     mono_origin, utc_origin = time.monotonic(), time.time()

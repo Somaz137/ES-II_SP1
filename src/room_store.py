@@ -211,6 +211,12 @@ class RoomStore:
                 result[metric].append({"at": slot * bucket_s, "avg": average, "min": low, "max": high})
         return result
 
+    def raw_readings(self, metric, since, until):
+        """Stored (at, value) rows of one metric in time order, for rebuilding in-memory state."""
+        with self.connection() as db:
+            return db.execute("SELECT at, value FROM readings WHERE metric = ? AND at > ? AND at <= ? "
+                              "ORDER BY at", (metric, since, until)).fetchall()
+
     def history(self, metric, now):
         return self.trends(now)[metric]
 
