@@ -45,23 +45,12 @@ constexpr unsigned long ROOM_SERIAL_BAUD = 115200;
 #endif
 
 constexpr unsigned long ROOM_LP_INTERVAL_MS = 3000;
-constexpr unsigned long ROOM_NO_MEASUREMENT_MS = 2 * ROOM_LP_INTERVAL_MS;
-// The I2C bus restart times (ROOM_BUS_RESTART_AFTER_MS, 10 s, and
-// ROOM_BUS_RESTART_INTERVAL_MS, 30 s) are in bus_recovery.h, so its host test
-// can include them without this ESP32-S3-only header.
+// The host decides when to restart the I2C bus (I2C_RESTART) and when the board sends its BSEC
+// state (BSEC_SAVE); the times are in src/config/runtime.yaml.
 
 // Serial bytes read for alarm commands in one loop pass. A command is 8 or 9
 // bytes. The rest stays in the driver's receive buffer for the next pass.
 constexpr unsigned ROOM_ALARM_MAX_BYTES_PER_PASS = 64;
-
-// The board sends its BSEC state to the host at IAQ accuracy 3: once when it
-// first reaches 3 after start, then at this interval while it stays 3.
-// Bosch's standard interval, from Bosch's example basic_config_state.ino (STATE_SAVE_PERIOD, 360 minutes). User decision, 20 November 2026.
-constexpr unsigned long ROOM_BSEC_STATE_SAVE_MS = 360UL * 60UL * 1000UL;
-
-// After a failed getState the board waits this long before it tries again,
-// so a lasting fault sends one bsec_state_save_failed line a minute.
-constexpr unsigned long ROOM_BSEC_STATE_RETRY_MS = 60000;
 
 // At start the board asks the host for the saved BSEC state, then waits this
 // long for a BSEC_STATE line. With no reply it runs without a state.

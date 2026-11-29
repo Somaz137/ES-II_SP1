@@ -5,6 +5,7 @@ import time
 from uuid import uuid4
 
 from alarm import AlarmTracker
+from board_commands import BoardCommander
 from bsec_state_store import BsecStateKeeper, state_path
 from monitoring_loop import MonitorCycle
 from monitoring_state import acknowledge_monitoring_communication
@@ -43,6 +44,7 @@ class RoomRunner:
         self.session = RoomSession(self.store, demo=room.simulated, timing=session_timing, system=system,
                                    alarm=AlarmTracker(timing["alarm_confirm_timeout_s"]))
         self.bsec = BsecStateKeeper(state_path(self.store.path))  # the board's calibration, next to the data file
+        self.board = BoardCommander(timing)  # I2C restart and BSEC save requests (CR-5.c)
         self.override = OverrideTracker(self.store, self.session, self.camera, timing["not_occupied_override_s"],
                                         timing["occupied_reminder_s"])
         self.last_ack = self.store.read("communication_ack")
@@ -136,6 +138,7 @@ class RoomRunner:
         record["occupancy_observation_age_s"] = None if last_check is None else now - last_check
         # Replies to BSEC state requests go out through the same send path as ALARM commands.
         self.session.pending_events.extend(self.bsec.handle(state, now, self.wall, connection))
+        self.session.pending_events.extend(self.board.handle(state, now, connection))
         record["bsec_state"] = self.bsec.block()
         self.session.update(record, now, self.wall, occupancy, alarm_reply=state.alarm_reply, transport=connection)
         if self.print_status:

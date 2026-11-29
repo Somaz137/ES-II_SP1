@@ -1,7 +1,8 @@
 #pragma once
 
-// Sharp dust sample rule. Pure C++11: no Arduino dependency.
-// src/firmware/tests/test_sharp_dust_limits.cpp and tests/test_dust.py check it.
+// Sharp dust per-sample rule. Pure C++11: no Arduino dependency.
+// src/firmware/tests/test_sharp_dust_limits.cpp checks it. The decisions about a whole 3 s
+// window (too few samples, input at zero, the divider) are made by the host (src/dust.py).
 
 #include <cstdint>
 
@@ -34,18 +35,4 @@ inline bool dustTimingAccepted(uint32_t sampleStartUs, uint32_t pulseUs) {
 // A zero reading is a failed read in the core; it is rejected too.
 inline bool dustSampleAccepted(uint32_t sampleStartUs, uint32_t pulseUs, uint32_t adcMv) {
   return dustTimingAccepted(sampleStartUs, pulseUs) && adcMv > 0 && adcMv <= ROOM_DUST_MAX_ADC_MV;
-}
-
-// True when a 3 s window fails and more than half of all its samples were
-// rejected only for reading 0 mV: a missing sensor at about 0 V, not a broken
-// task. 64-bit arithmetic cannot overflow.
-inline bool dustInputAtZero(uint32_t count, uint32_t rejected, uint32_t zeroRejected) {
-  const bool windowFails = count < 100 || rejected > count;
-  return windowFails &&
-         static_cast<uint64_t>(zeroRejected) * 2 > static_cast<uint64_t>(count) + rejected;
-}
-
-// Sensor-side mean in mV. Undoes the divider. count must be above zero.
-inline double dustSensorMv(uint32_t sum, uint32_t count) {
-  return static_cast<double>(ROOM_DUST_DIVIDER_RATIO) * sum / count;
 }

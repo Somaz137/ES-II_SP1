@@ -1,4 +1,4 @@
-// Host test for the host-command reader and the BSEC state-save rule. Build on
+// Host test for the host-command reader (the save rule is in src/board_commands.py). Build on
 // Linux with
 // g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_host_command.cpp
 #include "../host_command.h"
@@ -112,29 +112,13 @@ int main() {
   assert(feedLine(reader, longest + "\n").kind == ROOM_HOST_INVALID);
   assert(feedLine(reader, "BSEC_STATE,NONE\n").kind == ROOM_HOST_BSEC_NONE);
 
-  // Save rule: only at accuracy 3, at once the first time, then every period.
-  const uint32_t sixHours = 6u * 60u * 60u * 1000u;
-  assert(!bsecShouldSave(2, false, 1000u, 0u, sixHours));
-  assert(!bsecShouldSave(0, false, 1000u, 0u, sixHours));
-  assert(bsecShouldSave(3, false, 1000u, 0u, sixHours));
-  assert(!bsecShouldSave(3, true, 5000u + sixHours - 1u, 5000u, sixHours));
-  assert(bsecShouldSave(3, true, 5000u + sixHours, 5000u, sixHours));
-  assert(!bsecShouldSave(2, true, 5000u + sixHours, 5000u, sixHours));
-  // millis() wraps: saved at 0xFFFF0000, one period later is past zero.
-  const uint32_t lastSave = 0xFFFF0000u;
-  assert(!bsecShouldSave(3, true, lastSave + sixHours - 1u, lastSave, sixHours));
-  assert(bsecShouldSave(3, true, lastSave + sixHours, lastSave, sixHours));
-  assert(!bsecShouldSave(3, true, 0x00000010u, lastSave, sixHours));
-
-  // Retry gate: after a failed getState, wait retryMs before the next try.
-  const uint32_t minute = 60000u;
-  assert(bsecRetryAllowed(false, 1000u, 0u, minute));
-  assert(!bsecRetryAllowed(true, 5000u, 5000u, minute));
-  assert(!bsecRetryAllowed(true, 5000u + minute - 1u, 5000u, minute));
-  assert(bsecRetryAllowed(true, 5000u + minute, 5000u, minute));
-  // millis() wraps between the failure and the retry.
-  const uint32_t failedAt = 0xFFFFF000u;
-  assert(!bsecRetryAllowed(true, 0x00000010u, failedAt, minute));
-  assert(bsecRetryAllowed(true, failedAt + minute, failedAt, minute));
+  // BSEC_SAVE and I2C_RESTART: exact lines only.
+  assert(parse("BSEC_SAVE").kind == ROOM_HOST_BSEC_SAVE);
+  assert(parse("I2C_RESTART").kind == ROOM_HOST_I2C_RESTART);
+  const char* wrong[] = {"BSEC_SAV", "BSEC_SAVE ", "BSEC_SAVE,", "bsec_save", "I2C_RESTART,1",
+                         "I2C_RESTAR", "I2C_RESTARTS", "BSEC_SAVEX"};
+  for (const char* line : wrong) assert(parse(line).kind == ROOM_HOST_INVALID);
+  assert(feedLine(reader, "BSEC_SAVE\r\n").kind == ROOM_HOST_BSEC_SAVE);
+  assert(feedLine(reader, "I2C_RESTART\n").kind == ROOM_HOST_I2C_RESTART);
   return 0;
 }

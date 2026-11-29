@@ -30,20 +30,12 @@ Bsec2 roomSensor;
 bool roomConfigured = false;
 bool roomErrorSent = false;
 unsigned long roomLastErrorAt = 0;
-unsigned long roomLastMeasurementAt = 0;
 const char* roomStartupError = "bsec_initialization_failed";
-// Last IAQ accuracy from the BSEC callback, 0 to 3. Read by loop() for the
-// state save.
+// Last IAQ accuracy from the BSEC callback, 0 to 3. Only reported in the
+// bsec_state line; the host decides when to ask for the state.
 uint8_t roomIaqAccuracy = 0;
-bool roomStateSavedOnce = false;
-uint32_t roomLastStateSaveMs = 0;
-// Set when getState fails; saveBsecState waits ROOM_BSEC_STATE_RETRY_MS.
-bool roomStateSaveFailed = false;
-uint32_t roomStateFailedMs = 0;
-// I2C bus restart (bus_recovery.h). roomLastMeasurementAt is the last good
-// time: a valid reading or a successful sensor start.
-bool roomRestartedOnce = false;
-uint32_t roomLastRestartMs = 0;
+// I2C bus restart: the host sends I2C_RESTART when it sees no good reading
+// (src/board_commands.py). The board only does the restart.
 // RAM copy of the BSEC state, taken by getState just before a restart and
 // given to setState in the next successful start. Held until that start.
 static uint8_t roomHeldState[BSEC_MAX_STATE_BLOB_SIZE];
@@ -62,12 +54,6 @@ void reportRoomError(const char* message) {
   Serial.println("}");
   roomLastErrorAt = now;
   roomErrorSent = true;
-}
-
-int roomStatusValue(float signal, int maximum) {
-  if (!std::isfinite(signal) || signal < 0 || signal > maximum ||
-      std::floor(signal) != signal) return -1;
-  return static_cast<int>(signal);
 }
 
 void receiveRoomSample(const bme68xData data, const bsecOutputs outputs,
@@ -94,8 +80,9 @@ void receiveRoomSample(const bme68xData data, const bsecOutputs outputs,
   // Recheck this contract if the approved wrapper version differs.
   sample.pressure_hpa = data.pressure;
   sample.gas_ohms = data.gas_resistance;
-  sample.stabilization = -1;
-  sample.run_in = -1;
+  // Raw BSEC values. The host decides if they are usable (CR-5.c).
+  sample.stabilization = NAN;
+  sample.run_in = NAN;
   sample.accuracy = -1;
   sample.iaq = NAN;
   if (outputs.nOutputs > 0) {
@@ -105,15 +92,14 @@ void receiveRoomSample(const bme68xData data, const bsecOutputs outputs,
       if (value.time_stamp != cycleTime) continue;
       switch (value.sensor_id) {
         case BSEC_OUTPUT_STABILIZATION_STATUS:
-          sample.stabilization = roomStatusValue(value.signal, 1);
+          sample.stabilization = value.signal;
           break;
         case BSEC_OUTPUT_RUN_IN_STATUS:
-          sample.run_in = roomStatusValue(value.signal, 1);
+          sample.run_in = value.signal;
           break;
         case BSEC_OUTPUT_IAQ:
-          sample.accuracy = value.accuracy <= 3 ? value.accuracy : -1;
+          sample.accuracy = value.accuracy;
           roomIaqAccuracy = value.accuracy <= 3 ? value.accuracy : 0;
-          // Bosch's index, 0 to 500. The formatter prints null when unusable.
           sample.iaq = value.signal;
           break;
         default: break;
@@ -127,7 +113,6 @@ void receiveRoomSample(const bme68xData data, const bsecOutputs outputs,
     return;
   }
   Serial.println(record);
-  roomLastMeasurementAt = millis();
   roomErrorSent = false;
 }
 
@@ -218,26 +203,18 @@ void restoreBsecState() {
   }
 }
 
-// Sends the BSEC state to the host when bsecShouldSave allows it. Called from
-// loop(), outside the BSEC callback. Bsec2::getState does not report the
-// state length, so all BSEC_MAX_STATE_BLOB_SIZE bytes are sent.
+// Sends the BSEC state to the host. Called from loop() after a BSEC_SAVE
+// command (the host decides when), outside the BSEC callback. Bsec2::getState
+// does not report the state length, so all BSEC_MAX_STATE_BLOB_SIZE bytes are sent.
 void saveBsecState() {
-  const uint32_t now = millis();
-  if (!bsecShouldSave(roomIaqAccuracy, roomStateSavedOnce, now, roomLastStateSaveMs,
-                      ROOM_BSEC_STATE_SAVE_MS)) return;
-  if (!bsecRetryAllowed(roomStateSaveFailed, now, roomStateFailedMs,
-                        ROOM_BSEC_STATE_RETRY_MS)) return;
   static uint8_t state[BSEC_MAX_STATE_BLOB_SIZE];
   static char hex[2 * BSEC_MAX_STATE_BLOB_SIZE + 1];
   if (!roomSensor.getState(state) ||
       !formatStateHex(state, sizeof(state), hex, sizeof(hex))) {
-    // Tried again after ROOM_BSEC_STATE_RETRY_MS.
-    roomStateSaveFailed = true;
-    roomStateFailedMs = now;
+    // The host asks again after its retry time.
     reportRoomError("bsec_state_save_failed");
     return;
   }
-  roomStateSaveFailed = false;
   Serial.print("{\"type\":\"bsec_state\",\"accuracy\":");
   Serial.print(static_cast<unsigned>(roomIaqAccuracy));
   Serial.print(",\"bsec_version\":\"");
@@ -245,8 +222,6 @@ void saveBsecState() {
   Serial.print("\",\"state\":\"");
   Serial.print(hex);
   Serial.println("\"}");
-  roomStateSavedOnce = true;
-  roomLastStateSaveMs = now;
 }
 
 // Starts the I2C bus and the BME680 with BSEC: begin at 0x76 then 0x77,
@@ -290,7 +265,6 @@ bool startRoomSensor() {
   }
   roomSensor.attachCallback(receiveRoomSample);
   roomStateHeld = false;
-  roomLastMeasurementAt = millis();
   roomConfigured = true;
   return true;
 }
@@ -312,8 +286,6 @@ void restartRoomBus() {
   if (formatBusRestartLine(line, sizeof(line), sdaLow, reset)) Serial.println(line);
   Wire.end();
   startRoomSensor();
-  roomRestartedOnce = true;
-  roomLastRestartMs = millis();
 }
 
 void setup() {
@@ -328,8 +300,6 @@ void setup() {
   // Tell the host the board restarted at level 0.
   sendAlarmReply(0);
   beginDust();
-  // The restart timer counts from here when the first start fails.
-  roomLastMeasurementAt = millis();
   startRoomSensor();
 }
 
@@ -339,13 +309,13 @@ void loop() {
   refreshAlarmOutputs();
   reportDust();
   delay(1);
-  // No valid reading (or no running sensor) for ROOM_BUS_RESTART_AFTER_MS:
-  // restart the bus, then at most every ROOM_BUS_RESTART_INTERVAL_MS.
-  if (roomBusRestartDue(millis(), roomLastMeasurementAt, roomLastRestartMs,
-                        roomRestartedOnce)) {
+  // The host decides (no good reading for a while) and asks; the board restarts the bus.
+  if (roomAlarmReader.restartRequested) {
+    roomAlarmReader.restartRequested = false;
     restartRoomBus();
   }
   if (!roomConfigured) {
+    roomAlarmReader.saveRequested = false;  // No running sensor, no state to send.
     reportRoomError(roomStartupError);
     return;
   }
@@ -353,8 +323,8 @@ void loop() {
   if (!roomSensor.run()) {
     reportRoomError("bsec_measurement_failed");
   }
-  saveBsecState();
-  if (millis() - roomLastMeasurementAt >= ROOM_NO_MEASUREMENT_MS) {
-    reportRoomError("bsec_measurement_unavailable");
+  if (roomAlarmReader.saveRequested) {
+    roomAlarmReader.saveRequested = false;
+    saveBsecState();
   }
 }

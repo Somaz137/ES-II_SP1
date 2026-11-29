@@ -128,14 +128,18 @@ def _dust_check(parsed, floor_mv):
             continue
         seen = True
         value, error = result
-        if raw.get("type") == "dust_error" and raw.get("message") == "dust_input_at_zero":
+        raw_window = raw.get("type") == "dust" and "adc_sum_mv" in raw  # the board's raw counts
+        if (raw.get("type") == "dust_error" and raw.get("message") == "dust_input_at_zero") or (
+                raw_window and value == 0.0):
             at_zero += 1
         elif raw.get("type") == "dust" and value is not None:
             records += 1
             sensor_mv.append(value)
         elif error is not None:
             message = raw.get("message")
-            if raw.get("type") != "dust_error":
+            if raw_window:
+                message = "dust_window_failed"
+            elif raw.get("type") != "dust_error":
                 message = "invalid sensor_mv"
             elif not isinstance(message, str):
                 message = "dust_error"

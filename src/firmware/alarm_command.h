@@ -41,15 +41,20 @@ inline AlarmOutputs alarmOutputs(int level) {
 }
 
 // Collect serial bytes through a HostLineReader. feed() returns a level for a
-// valid ALARM line, ROOM_ALARM_INVALID for any other complete line (BSEC_STATE
-// lines included), and ROOM_ALARM_NO_LINE otherwise. A trailing '\r' is ignored.
+// valid ALARM line, ROOM_ALARM_INVALID for any other complete line (BSEC_STATE,
+// BSEC_SAVE and I2C_RESTART lines included; the last two also set a flag)// lines included), and ROOM_ALARM_NO_LINE otherwise. A trailing '\r' is ignored.
 struct AlarmLineReader {
   HostLineReader host;
+  // Set by BSEC_SAVE and I2C_RESTART lines; the sketch acts on them and clears them.
+  bool saveRequested = false;
+  bool restartRequested = false;
 
   int feed(char c) {
     const HostCommand command = host.feed(c);
     if (command.kind == ROOM_HOST_NONE) return ROOM_ALARM_NO_LINE;
     if (command.kind == ROOM_HOST_ALARM) return command.level;
+    if (command.kind == ROOM_HOST_BSEC_SAVE) saveRequested = true;
+    if (command.kind == ROOM_HOST_I2C_RESTART) restartRequested = true;
     return ROOM_ALARM_INVALID;
   }
 };

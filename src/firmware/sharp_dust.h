@@ -67,18 +67,11 @@ void reportDust() {
   sum = dustSum; count = dustCount; rejected = dustRejected; zeroRejected = dustZeroRejected;
   dustSum = dustCount = dustRejected = dustZeroRejected = 0;
   portEXIT_CRITICAL(&dustMux);
-  if (dustInputAtZero(count, rejected, zeroRejected)) {
-    Serial.println("{\"type\":\"dust_error\",\"message\":\"dust_input_at_zero\"}");
-    return;
-  }
-  if (!dustTaskReady || count < 100 || rejected > count) {
-    Serial.println("{\"type\":\"dust_error\",\"message\":\"dust_acquisition_unavailable\"}");
-    return;
-  }
-  // dustSensorMv undoes the 2:1 divider.
-  Serial.print("{\"type\":\"dust\",\"sensor_mv\":");
-  Serial.print(dustSensorMv(sum, count), 1);
-  Serial.print(",\"samples\":"); Serial.print(count);
+  // Raw counts only. The host decides if the window is good and undoes the divider (CR-5.c).
+  Serial.print("{\"type\":\"dust\",\"adc_sum_mv\":");
+  Serial.print(dustTaskReady ? sum : 0u);
+  Serial.print(",\"samples\":"); Serial.print(dustTaskReady ? count : 0u);
   Serial.print(",\"rejected_samples\":"); Serial.print(rejected);
+  Serial.print(",\"zero_rejected_samples\":"); Serial.print(zeroRejected);
   Serial.println("}");
 }

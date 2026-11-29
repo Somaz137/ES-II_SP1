@@ -90,10 +90,13 @@ def create_monitoring_state(
     sensor_error_timeout_s: float,
     dust_floor_mv: float = 100.0,
     sensor_clear_readings: int = 3,
+    dust_min_samples: int = 100,
+    dust_divider_ratio: float = 2,
 ) -> MonitoringState:
     """Start normal communication timing while measurements remain empty."""
     return MonitoringState(
         dust=DustState(started_at=started_at, floor_mv=float(dust_floor_mv),
+                       min_samples=dust_min_samples, divider_ratio=dust_divider_ratio,
                        timeout_s=sensor_error_timeout_s, clear_readings=sensor_clear_readings),
         communication=create_communication_state(started_at, communication_timeout_s),
         sensor=create_sensor_state(started_at, sensor_error_timeout_s, sensor_clear_readings),
@@ -164,7 +167,7 @@ def process_serial_line(
     performs no port access, scheduling or notification. Reported BSEC status
     is retained separately, without a host warm-up timer.
     """
-    dust_message = parse_dust(line)
+    dust_message = parse_dust(line, state.dust.min_samples, state.dust.divider_ratio)
     if dust_message is not None:
         state = evaluate_monitoring_faults(state, now)
         communication = record_communication_message(state.communication, now)

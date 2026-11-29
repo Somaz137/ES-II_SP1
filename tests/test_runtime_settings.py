@@ -46,7 +46,9 @@ def test_three_key_file_loads_with_defaults(tmp_path):
                                     occupancy_hold_s=900, not_occupied_override_s=900,
                                     occupied_reminder_s=28800, camera_fault_after_s=120,
                                     camera_clear_checks=3,
-                                    person_confidence=0.5, monitor_error_report_s=600, not_watched_after_s=60, camera_preview_s=60)
+                                    person_confidence=0.5, monitor_error_report_s=600, not_watched_after_s=60, camera_preview_s=60,
+                                    dust_min_samples=100, dust_divider_ratio=2, bsec_state_save_s=21600,
+                                    bsec_state_retry_s=60, bus_restart_after_s=10, bus_restart_interval_s=30)
     assert loaded == {**BASE, **RUNTIME_DEFAULTS}
 
 

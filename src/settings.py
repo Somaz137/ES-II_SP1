@@ -78,6 +78,16 @@ RUNTIME_DEFAULTS = {
     "monitor_error_report_s": 600,
     "not_watched_after_s": 60,
     "camera_preview_s": 60,
+    # Board rules that the host decides (CR-5.c). Dust: good samples needed in one 3 s window, and
+    # the 2:1 divider ratio of the board wiring. BSEC state: ask the board to send it (IAQ accuracy
+    # 3) every 6 h, and wait 60 s before asking again. I2C: restart the board's bus after 10 s
+    # without a good reading, then at most every 30 s.
+    "dust_min_samples": 100,
+    "dust_divider_ratio": 2,
+    "bsec_state_save_s": 21600,
+    "bsec_state_retry_s": 60,
+    "bus_restart_after_s": 10,
+    "bus_restart_interval_s": 30,
 }
 # Keys that were renamed: the loader refuses the old name and says what the new name is.
 RENAMED_RUNTIME_KEYS = {"occupancy_override_s": "not_occupied_override_s"}

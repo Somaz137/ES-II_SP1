@@ -43,6 +43,17 @@ camera_interval_s: 5
 # camera_clear_checks: 3
 # Person detector confidence (more than 0, less than 1).
 # person_confidence: 0.5
+# Rules the host decides for the board (the board only measures and obeys).
+# Dust: good samples needed in one 3 s window, and the divider ratio of the board wiring (2:1).
+# dust_min_samples: 100
+# dust_divider_ratio: 2
+# Bosch calibration state: ask the board for it at IAQ accuracy 3, then every 6 h; if no state
+# arrives, ask again after 60 s.
+# bsec_state_save_s: 21600
+# bsec_state_retry_s: 60
+# I2C bus: no good reading for this long (s) restarts the board's bus, then at most every 30 s.
+# bus_restart_after_s: 10
+# bus_restart_interval_s: 30
 # Raw reading retention in days (1 to 30).
 readings_retention_days: 30
 # Event retention in days (1 to 90). The monitor deletes older events; the dashboard never does.

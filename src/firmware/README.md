@@ -166,33 +166,45 @@ The loop calls BSEC frequently without a three-second delay.
 Only a new callback produces a reading record.
 Only the loop task writes `Serial`. The dust task never writes it. Lines therefore never interleave.
 
-Every 3 s the loop prints one dust line:
+**Thin firmware (CR-5.c, Batch 6, 29 November 2026).** The board measures and sends raw values. The host (Python) makes the decisions, so a rule change needs no flash of the boards. The board keeps what only it can do: the dust pulse timing and the per-sample check (timing and ADC range), BSEC, the bus restart itself, the alarm pins and the error rate limit (one error line every 3 s, to protect the serial link). The decisions that moved to the host:
 
-- `{"type":"dust","sensor_mv":…,"samples":…,"rejected_samples":…}`: the mean sensor-side voltage of the accepted samples.
-- `{"type":"dust_error","message":"dust_input_at_zero"}`: the window failed (fewer than 100 accepted samples, or more rejected than accepted) and more than half of all its samples read 0 mV with good timing. A missing sensor at about 0 V gives this line. The host counts it as below the floor. Added on 20 November 2026. Seen on the board on 20 and 25 November 2026, while the LED polarity was wrong.
-- `{"type":"dust_error","message":"dust_acquisition_unavailable"}`: any other failed window, or the dust task did not start.
+| Decision | Now decided in | Settings |
+| --- | --- | --- |
+| Bad Bosch status values, IAQ outside 0 to 500 | `gas_readiness.py` (the board sends raw values) | none |
+| A measurement that is not a number | `measurements.py` (the board sends `null`) | none |
+| No reading for 6 s: error line | removed; the host raises the alert by its own timers (`bme_stale_with_dust`, `sensor_error_timeout_s`) | `alerts.yaml` |
+| Dust window: too few samples, input at zero, the 2:1 divider | `dust.py` `decide_dust_window` | `dust_min_samples`, `dust_divider_ratio` in `runtime.yaml` |
+| When to send the BSEC state | `board_commands.py`, then the host sends `BSEC_SAVE` | `bsec_state_save_s`, `bsec_state_retry_s` in `runtime.yaml` |
+| When to restart the I2C bus | `board_commands.py`, then the host sends `I2C_RESTART` | `bus_restart_after_s`, `bus_restart_interval_s` in `runtime.yaml` |
+
+Line format changes (the host still reads the old lines):
+
+- Dust line: `{"type":"dust","adc_sum_mv":<sum>,"samples":<n>,"rejected_samples":<n>,"zero_rejected_samples":<n>}`. It is sent every 3 s, also when the window failed. `adc_sum_mv` is the sum of the accepted ADC readings (mV, at the ADC pin). The board sends no `sensor_mv` and no `dust_error` line. The old lines (`sensor_mv`, `dust_input_at_zero`, `dust_acquisition_unavailable`) still parse, for an old board.
+- Reading line: the values are raw. `stabilization_status` and `run_in_status` print as the BSEC signal (`%.9g`), `iaq_accuracy` as BSEC gave it, `iaq` with two decimals. Only a value that is not a finite number prints as `null`. The host rejects a reading with a `null` measurement as an incomplete reading (the board used to send an error line).
+- New host commands: `BSEC_SAVE` (send the BSEC state now) and `I2C_RESTART` (restart the bus and the sensor now). Both are exact lines. Unknown lines are still ignored.
+
+Dust lines: every 3 s the loop prints one raw dust line, as above. The host works out the sensor-side mean (`dust_divider_ratio * adc_sum_mv / samples`). The host decides that the window failed when fewer than `dust_min_samples` (100) samples were accepted or more were rejected than accepted. It decides "input at zero" when the window failed and more than half of all its samples read 0 mV with good timing (a missing sensor at about 0 V). The host counts that as below the floor.
 
 With `CDCOnBoot=cdc`, a write can wait up to about 100 ms per block when the laptop holds the port open but does not read. This is core behaviour (`HWCDC.cpp`). It is not checked on the board.
 
 Each reading includes temp_c, humidity_pct, pressure_hpa, and gas_ohms.
 The bsec object includes stabilization_status, run_in_status, iaq_accuracy and iaq.
-`iaq` is Bosch's `BSEC_OUTPUT_IAQ` index with two decimals, added on 15 November 2026. It is null when the signal is not finite or outside 0 to 500. The host still accepts records without it.
+`iaq` is Bosch's `BSEC_OUTPUT_IAQ` index with two decimals, added on 15 November 2026. It is null only when the signal is not a finite number. The host treats a value outside 0 to 500 as unusable. The host still accepts records without it.
 The firmware keeps `BSEC_OUTPUT_IAQ`, not `BSEC_OUTPUT_STATIC_IAQ`. The installed library describes the static output only as "Unscaled indoor-air-quality estimate". That does not settle which suits a fixed room device.
-Missing status fields appear as null.
-Python treats incomplete status information as unknown.
+Status fields that BSEC did not report appear as null. Raw values that are not usable (for example 2 for a status that is 0 or 1) are sent as they are.
+Python treats incomplete or unusable status information as unknown.
 The example in [bsec_reading.json](../tests/fixtures/bsec_reading.json) describes the format.
 It is a fixture, not observed hardware output.
 
 Expected BSEC warm-up flags do not prevent valid raw readings.
 Invalid conversions and failures produce recognized error records.
 Continuous failure reports errors at most once every three seconds.
-Two missing sample periods trigger reporting when BSEC returns without measurements.
-Python still applies its separate 120-second fault rules.
+The board no longer reports "no measurement for 6 s" (`bsec_measurement_unavailable`). Python applies its 120-second fault rules.
 Initialization failures keep reporting their error until a bus restart succeeds.
 
-I2C bus restart (added 25 November 2026; compiled and host-tested; on the board since 25 November 2026. It recovered the BME680 once and failed the second time, see hardware checklist item 12). A diagnostic on 25 November 2026 showed the BME680's I2C bus stop answering after the first `bme68x_init` (rc -2 for about 27 s), and `Wire.end()` + `Wire.begin()` restored it at once. The firmware now restarts the bus by elapsed time (`roomBusRestartDue` in `bus_recovery.h`):
+I2C bus restart (added 25 November 2026; compiled and host-tested; on the board since 25 November 2026. It recovered the BME680 once and failed the second time, see hardware checklist item 12). A diagnostic on 25 November 2026 showed the BME680's I2C bus stop answering after the first `bme68x_init` (rc -2 for about 27 s), and `Wire.end()` + `Wire.begin()` restored it at once. The host decides when to restart (Batch 6, 29 November 2026; the board did this by elapsed time before):
 
-- With no valid reading, and no successful sensor start, for 10 s (`ROOM_BUS_RESTART_AFTER_MS`, more than three LP intervals), `loop()` calls `restartRoomBus()`. While the readings stay missing, it restarts at most once every 30 s (`ROOM_BUS_RESTART_INTERVAL_MS`). A sensor that fails to start at boot is restarted 10 s after `setup()`, then at most every 30 s.
+- With no good reading for 10 s (`bus_restart_after_s`, more than three LP intervals), the host sends `I2C_RESTART`. While the readings stay missing, it sends it at most once every 30 s (`bus_restart_interval_s`). The time starts at the monitor start, or when the board connects again. The board only does the restart: `loop()` sees the command and calls `restartRoomBus()`. The host records an `i2c_restart_requested` event. With no host there is no restart, and no one reads the data.
 - Before the restart, a running sensor copies its BSEC state to RAM with `getState`. The board reads the SDA level, then resets the bus with the ESP-IDF function `i2c_master_bus_reset()` (bus handle from `i2cBusHandle(0)`). Core 3.3.12 does no bus clear in `Wire.begin()`. The board prints `{"type":"error","message":"i2c_bus_restarted","sda_low":<true|false>,"bus_reset":"<ok|failed|no_bus>"}` once per restart. `sda_low` is the SDA level before the reset (true: the BME680 held SDA low). `bus_reset` is the result of the reset (`no_bus`: the core had no bus handle). The ESP-IDF header does not say that the reset sends 9 clock pulses; check this on the bench. Then the board calls `Wire.end()` and `startRoomSensor()` (`Wire.begin`, `begin` at 0x76 then 0x77, `setConfig`, state restore, `updateSubscription`, callback; the same function `setup()` uses).
 - The state restore uses the RAM copy with `setState` when one is held and prints `{"type":"bsec_state_restored","ok":true|false}`. Without a RAM copy (the sensor was not running, or `getState` failed) it asks the host as at boot (`bsec_state_request`, up to 10 s wait, ALARM lines applied during the wait). A RAM copy stays held until a start succeeds.
 - The existing error lines are unchanged. Calling `Bsec2::begin()`, `setConfig()` and `updateSubscription()` again on the same object is safe in bsec2 1.10.2610: `begin()` reuses the BSEC instance memory and calls `bsec_init`, which clears the algorithm state, so the restore after `setConfig` puts the calibration back.
@@ -215,13 +227,13 @@ It then waits up to 10 s (`ROOM_BSEC_STATE_WAIT_MS`) for one line from the host:
 
 During the wait the board still applies `ALARM` commands and replies to them. It reads at most 64 bytes per pass, as in `loop()`. Invalid lines are ignored and the wait goes on. A `BSEC_STATE` line that arrives after the wait is treated as an invalid line. Opening the CH343 port does not reset the board (20 November 2026), so starting `monitor.py` does not cause a restore. The board asks only when it starts.
 
-Save. `loop()` calls `saveBsecState()` after `roomSensor.run()`. The board sends its state only when the latest IAQ accuracy is 3: at once the first time after start, then every 6 hours (`ROOM_BSEC_STATE_SAVE_MS`) while the accuracy is 3. Six hours is Bosch's standard interval, from Bosch's example `basic_config_state.ino` (`STATE_SAVE_PERIOD`, 360 minutes). The line is:
+Save. The host decides (`board_commands.py`): only when the latest IAQ accuracy is 3, at once the first time after the board starts, then every 6 hours (`bsec_state_save_s`) while the accuracy is 3. Six hours is Bosch's standard interval, from Bosch's example `basic_config_state.ino` (`STATE_SAVE_PERIOD`, 360 minutes). The host sends `BSEC_SAVE`. `loop()` calls `saveBsecState()` after `roomSensor.run()` when it has seen that command. The line is:
 
 - `{"type":"bsec_state","accuracy":3,"bsec_version":"<x.y.z.w>","state":"<hex>"}`
 
 `Bsec2::getState` does not report the state length, so the board always sends all 238 bytes (`BSEC_MAX_STATE_BLOB_SIZE`) as 476 lowercase hex characters.
 
-If `Bsec2::getState` fails, the board prints an error line and tries again after 60 seconds (`ROOM_BSEC_STATE_RETRY_MS`):
+If `Bsec2::getState` fails, the board prints an error line. The host asks again after 60 seconds (`bsec_state_retry_s`), also when no state line arrives:
 
 - `{"type":"error","message":"bsec_state_save_failed","bsec_code":<n>,"sensor_code":<n>}`
 
@@ -260,12 +272,12 @@ Four days describes baseline history, not a required warm-up wait.
 ## Source organization
 
 - room_environment_safety_control_bme680.ino handles BSEC setup (`startRoomSensor`), the I2C bus restart (`restartRoomBus`), callbacks, errors, the alarm outputs and the BSEC state request, restore and save.
-- bus_recovery.h holds the pure I2C bus restart rule `roomBusRestartDue` and its constants (10 s without a valid reading, then at most one restart per 30 s; wrap-safe). Pure C++11, no Arduino dependency.
+- bus_recovery.h holds the restart line with `sda_low` and the bus reset result. The rule for when to restart is in `src/board_commands.py`. Pure C++11, no Arduino dependency.
 - bsec_board_config.h contains the chip check, all board pins, the buzzer polarity, serial speed, supply selection, reporting intervals, the alarm read bound, the BSEC state save period (6 hours) and the restore wait (10 s).
 - bsec_serial_format.h converts scalar values and status fields to JSON.
 - sharp_dust.h runs experimental Sharp dust acquisition on GPIO4 (LED drive) and GPIO5 (analog input) and reports raw voltage records.
 - sharp_dust_limits.h holds the pure dust sample rule: timing window, ADC limit 2750 mV, the 2:1 divider and `dustLedLevel` (LED logic level from the wanted state and the polarity).
-- host_command.h reads host lines (`ALARM,<0|1|2>`, `BSEC_STATE,<hex>` of up to 238 bytes, `BSEC_STATE,NONE`) into a fixed 512-byte buffer, formats a BSEC state as hex and holds the state-save rule (accuracy 3, then once per period). Pure C++11, no Arduino dependency, no dynamic allocation.
+- host_command.h reads host lines (`ALARM,<0|1|2>`, `BSEC_STATE,<hex>` of up to 238 bytes, `BSEC_STATE,NONE`) into a fixed 512-byte buffer, also `BSEC_SAVE` and `I2C_RESTART`, and formats a BSEC state as hex. The state-save rule is in `src/board_commands.py`. Pure C++11, no Arduino dependency, no dynamic allocation.
 - alarm_command.h is the local alarm command core: line parser on top of host_command.h, level to LED and buzzer, polarity helper, bounded serial pump and reply formatter. Pure C++11, no Arduino dependency, no dynamic allocation.
 - tests/test_bsec_serial_format.cpp, tests/test_alarm_command.cpp, tests/test_sharp_dust_limits.cpp, tests/test_host_command.cpp and tests/test_bus_recovery.cpp run without a board. Build and run each on Linux, for example `g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_alarm_command.cpp -o /tmp/test_alarm_command && /tmp/test_alarm_command`. The first three passed with no warnings on 15 November 2026 and again on 20 November 2026; all four passed with no warnings on 20 November 2026 after host_command.h was added; all five passed with no warnings on 25 November 2026 after bus_recovery.h was added.
 

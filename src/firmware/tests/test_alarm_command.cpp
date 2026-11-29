@@ -154,6 +154,17 @@ int main() {
     assert(body.find("LED_BUILTIN") == std::string::npos);  // The onboard RGB LED stays off.
   }
 
+  // BSEC_SAVE and I2C_RESTART set a flag and never reach the alarm callback.
+  AlarmLineReader flagReader;
+  assert(!flagReader.saveRequested && !flagReader.restartRequested);
+  assert(feedLine(flagReader, "BSEC_SAVE\n") == ROOM_ALARM_INVALID);
+  assert(flagReader.saveRequested && !flagReader.restartRequested);
+  assert(feedLine(flagReader, "I2C_RESTART\n") == ROOM_ALARM_INVALID);
+  assert(flagReader.restartRequested);
+  flagReader.saveRequested = flagReader.restartRequested = false;
+  assert(feedLine(flagReader, "ALARM,1\n") == 1);
+  assert(!flagReader.saveRequested && !flagReader.restartRequested);
+
   // Only valid commands reach the apply callback, which resets the link
   // timer in the sketch. Malformed and overflowed lines never reach it.
   AlarmLineReader linkReader;

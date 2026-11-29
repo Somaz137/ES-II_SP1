@@ -5,7 +5,8 @@
 //   "ALARM,<0|1|2>"         set the local alarm level (see alarm_command.h)
 //   "BSEC_STATE,<hex>"      the saved BSEC state, 1 to 238 bytes as hex
 //   "BSEC_STATE,NONE"       the host has no saved BSEC state
-// Also holds the rule for when the board sends its BSEC state to the host.
+//   "BSEC_SAVE"             send your BSEC state now (the host decides when)
+//   "I2C_RESTART"           restart the I2C bus and the sensor now (the host decides when)
 
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,8 @@ enum {
   ROOM_HOST_BSEC_STATE = 2,  // state holds stateLength bytes.
   ROOM_HOST_BSEC_NONE = 3,   // The host has no saved state.
   ROOM_HOST_INVALID = 4,     // A complete line that is not a valid command.
+  ROOM_HOST_BSEC_SAVE = 5,   // Send the BSEC state to the host now.
+  ROOM_HOST_I2C_RESTART = 6, // Restart the I2C bus and the sensor now.
   ROOM_HOST_LINE_MAX = 511,  // Longest line kept; longer lines are discarded.
   ROOM_HOST_STATE_MAX = 238  // Largest BSEC state in bytes.
 };
@@ -61,6 +64,12 @@ inline HostCommand parseHostCommand(const char* line, std::size_t length) {
   const std::size_t statePrefixLength = sizeof(statePrefix) - 1;
   const std::size_t noStateLength = sizeof(noState) - 1;
   if (line == nullptr) return hostCommandOf(ROOM_HOST_INVALID);
+  if (length == sizeof("BSEC_SAVE") - 1 && hostStartsWith(line, length, "BSEC_SAVE", length)) {
+    return hostCommandOf(ROOM_HOST_BSEC_SAVE);
+  }
+  if (length == sizeof("I2C_RESTART") - 1 && hostStartsWith(line, length, "I2C_RESTART", length)) {
+    return hostCommandOf(ROOM_HOST_I2C_RESTART);
+  }
 
   if (hostStartsWith(line, length, alarmPrefix, alarmPrefixLength)) {
     if (length != alarmPrefixLength + 1) return hostCommandOf(ROOM_HOST_INVALID);
@@ -142,24 +151,4 @@ inline bool formatStateHex(const std::uint8_t* state, std::size_t length, char* 
   }
   out[2 * length] = '\0';
   return true;
-}
-
-// True when the board should send its BSEC state to the host: only at IAQ
-// accuracy 3, at once if it has not saved yet, otherwise once periodMs has
-// passed since the last save. Unsigned subtraction keeps the result right
-// across the millis() wrap.
-inline bool bsecShouldSave(std::uint8_t accuracy, bool savedOnce, std::uint32_t nowMs,
-                           std::uint32_t lastSaveMs, std::uint32_t periodMs) {
-  if (accuracy < 3) return false;
-  if (!savedOnce) return true;
-  return static_cast<std::uint32_t>(nowMs - lastSaveMs) >= periodMs;
-}
-
-// True when the board may call getState again. After a failed getState
-// (failed is true) it waits retryMs from failedAtMs. Unsigned subtraction
-// keeps the result right across the millis() wrap.
-inline bool bsecRetryAllowed(bool failed, std::uint32_t nowMs, std::uint32_t failedAtMs,
-                             std::uint32_t retryMs) {
-  if (!failed) return true;
-  return static_cast<std::uint32_t>(nowMs - failedAtMs) >= retryMs;
 }

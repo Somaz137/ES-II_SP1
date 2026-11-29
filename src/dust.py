@@ -9,6 +9,11 @@ import math
 # dust_input_at_zero report are not readings.
 DUST_BELOW_FLOOR = "Dust reading below the not-connected floor."
 
+# The board sends raw sums and counts; the host decides. These are the defaults; runtime.yaml
+# (dust_min_samples, dust_divider_ratio) overrides them.
+DUST_MIN_SAMPLES = 100
+DUST_DIVIDER_RATIO = 2
+
 @dataclass(frozen=True)
 class DustState:
     started_at: float = 0.0
@@ -17,6 +22,9 @@ class DustState:
     seen: bool = False
     diagnostic: str | None = None
     floor_mv: float = 100.0
+    # Window rules for the board's raw dust line (see decide_dust_window).
+    min_samples: int = DUST_MIN_SAMPLES
+    divider_ratio: float = DUST_DIVIDER_RATIO
     # Missing-reading alert: timeout_s is the sensor error timeout (None: no latch). An alert that
     # began stays until clear_readings good records arrive in a row.
     timeout_s: float | None = None
@@ -24,7 +32,29 @@ class DustState:
     good_count: int = 0
     alert: bool = False
 
-def parse_dust(line):
+_WINDOW_FIELDS = ("adc_sum_mv", "samples", "rejected_samples", "zero_rejected_samples")
+
+
+def decide_dust_window(data, min_samples=DUST_MIN_SAMPLES, divider_ratio=DUST_DIVIDER_RATIO):
+    """Decide one 3 s window from the board's raw counts: (sensor_mv, None) or (value, error).
+
+    The rules the board used to apply: input at zero when the window fails and more than half of
+    all samples were rejected only for reading 0 mV; failed when fewer than min_samples were good
+    or more samples were rejected than accepted; otherwise the mean, with the divider undone.
+    """
+    values = [data.get(name) for name in _WINDOW_FIELDS]
+    if any(type(value) is not int or value < 0 for value in values):
+        return (None, "Invalid dust sensor voltage.")
+    total, count, rejected, zero_rejected = values
+    fails = count < min_samples or rejected > count
+    if fails and zero_rejected * 2 > count + rejected:
+        return (0.0, None)
+    if fails:
+        return (None, "Dust acquisition failed.")
+    return (float(divider_ratio * total / count), None)
+
+
+def parse_dust(line, min_samples=DUST_MIN_SAMPLES, divider_ratio=DUST_DIVIDER_RATIO):
     try:
         data = json.loads(line)
     except (ValueError, RecursionError):
@@ -36,6 +66,11 @@ def parse_dust(line):
             # More than half the board's samples read 0 V: a missing sensor, below any floor.
             return (0.0, None)
         return (None, "Dust acquisition failed.")
+    if "adc_sum_mv" in data:
+        decided = decide_dust_window(data, min_samples, divider_ratio)
+        if decided[1] is not None or 0 <= decided[0] <= 5500:
+            return decided
+        return (None, "Invalid dust sensor voltage.")
     value = data.get("sensor_mv")
     # 0 is accepted: it is below any floor (the floor is above 0), so it is not a reading.
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 5500:

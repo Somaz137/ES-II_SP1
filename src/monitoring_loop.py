@@ -31,6 +31,8 @@ class MonitorCycle:
             self.started, alert_settings["communication_timeout_s"],
             alert_settings["sensor_error_timeout_s"], dust_floor_mv,
             alert_settings.get("sensor_clear_readings", 3),
+            runtime_settings.get("dust_min_samples", RUNTIME_DEFAULTS["dust_min_samples"]),
+            runtime_settings.get("dust_divider_ratio", RUNTIME_DEFAULTS["dust_divider_ratio"]),
         )
         self.next_check = self.started + self.interval
         self.published_first = False
