@@ -28,3 +28,10 @@ Decisions and results:
 - Inference, not proven: a loose or poor contact on the I2C wires. The same read passed in one test and failed in the next, with no code change. The soft reset is not the cause, because reads also failed before it. On 27 and 28 November, loose BME680 wires caused drop-outs, and reseating fixed them.
 
 Next step: reseat or replace the four BME680 wires (3.3 V, GND, SDA to GPIO9, SCL to GPIO8), and keep them short. Then run `src/tools/sensor_check.py --port /dev/ttyACM0 --seconds 180`.
+
+## CR-13: camera check time with a 5 s interval
+
+- Setup: laptop camera by its stable name `/dev/v4l/by-id/usb-Generic_Integrated_Camera_0001-video-index0`, YOLOX person model, confidence 0.5. No monitor running. Other work (a pytest run) used the CPU at the same time.
+- Method: 20 full checks in a row, each the same steps as `CameraOccupancy.check_once`: open the camera, read one frame, run the person check, release the camera.
+- Result: 20 of 20 frames read. Median 0.43 s, slowest 0.66 s, fastest 0.42 s.
+- Verdict: PASS. The slowest check uses 13 % of the 5 s `camera_interval_s`.
