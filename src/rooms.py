@@ -154,6 +154,13 @@ class RoomRegistry:
                 shutil.copy2(old, path.with_suffix(suffix))
 
 
+DEMO_PROFILES = {
+    "Room 1": {"limits": {"temp_c": [20, 26]}, "hold_s": 9},
+    "Room 2": {"limits": {"temp_c": [20, 29]}, "hold_s": 9},
+    "Room 3": {"limits": {"temp_c": [20, 33]}, "hold_s": 9},
+}
+
+
 def seed_demo(registry):
     """The demonstration has three simulated rooms and needs no hardware."""
     if registry.list():
@@ -163,7 +170,8 @@ def seed_demo(registry):
             room = registry.add(name, SIMULATED, None)
         except ValueError:  # the monitor and the dashboard may seed at the same time
             continue
-        registry.store(room.id).save_profile(DEMO_PROFILE)
+        profile = DEMO_PROFILES.get(name, DEMO_PROFILE)
+        registry.store(room.id).save_profile(profile)
 
 
 def open_registry(*, demo=False, path=None, max_rooms=None, new_room_hold_s=None):
