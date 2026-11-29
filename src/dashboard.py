@@ -225,13 +225,17 @@ def system_health(status, now):
     def component(reported, **facts):
         return {"state": reported if current else "unknown", "reported_state": reported, **facts}
 
+    # Older than this, the patient is not watched: the page shows a cover (also for a valid old status).
+    not_watched = age is not None and age > effective_timing(status)["not_watched_after_s"]
+
     profile_state = ("error" if status.get("profile_error") else
                      "none" if monitoring.get("reason") == "no_profile" else "loaded")
     connected = status.get("transport_connected")
     alarm = status.get("alarm") if isinstance(status.get("alarm"), dict) else {}
     bsec = status.get("bsec_state") if isinstance(status.get("bsec_state"), dict) else {}
     return {
-        "monitor": {"state": "current" if current else "overdue", "updated_at": updated, "age_s": age},
+        "monitor": {"state": "current" if current else "overdue", "updated_at": updated, "age_s": age,
+                    "not_watched": not_watched},
         "serial": component("unknown" if connected is None else "connected" if connected else "disconnected",
                             error=status.get("transport_error"),
                             communication_timed_out=status.get("communication_timed_out"),

@@ -632,3 +632,39 @@ def test_24h_window_not_cached(counted):
     client.get("/api/room")
     client.get("/api/room?window=24h")
     assert len(calls) == 2
+
+
+# ---- CR-17 page part: the "not watched" cover ----
+
+def test_page_receives_not_watched_after_s(app_store):
+    client, store = app_store
+    assert client.get("/api/room").json["timing"]["not_watched_after_s"] == 60
+    publish_live(store, [24], timing={**RUNTIME_DEFAULTS, "not_watched_after_s": 45})
+    assert client.get("/api/room").json["timing"]["not_watched_after_s"] == 45
+
+
+def test_cover_markup_present_and_has_no_close_control(app_store):
+    client, _ = app_store
+    page = client.get("/").get_data(as_text=True)
+    start = page.index('id="not-watched"')
+    cover = page[page.rindex("<", 0, start):page.index("</div>", start)]
+    assert 'role="alert"' in cover and "hidden" in cover
+    assert "<button" not in cover and "<a " not in cover and "<input" not in cover
+    script = open("src/static/room.js", encoding="utf-8").read()
+    assert "NOT WATCHED" in script and "Monitor not recovered since" in script
+    assert "the patient is not watched" in script and "check the room" in script
+
+
+def test_status_age_is_reported_for_old_valid_status(app_store):
+    client, store = app_store
+    publish_live(store, [24])
+    status = store.read("status")
+    status["updated_at"] -= 100  # valid JSON, valid fields, only old
+    store.write("status", status)
+    data = client.get("/api/room").json
+    assert data["status"]["updated_at"] == status["updated_at"]
+    monitor = data["health"]["monitor"]
+    assert monitor["age_s"] >= 100 and monitor["not_watched"] is True
+    status["updated_at"] += 90
+    store.write("status", status)
+    assert client.get("/api/room").json["health"]["monitor"]["not_watched"] is False

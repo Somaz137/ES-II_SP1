@@ -10,6 +10,10 @@
 <script defer src="{{ url_for('static', filename='room.js') }}"></script>
 </head>
 <body data-page="{{ page }}"{% if locked %} data-locked{% endif %}>
+<div class="not-watched" id="not-watched" role="alert" hidden>
+  <p class="not-watched-title">NOT WATCHED</p>
+  <p class="not-watched-text" id="not-watched-text"></p>
+</div>
 <a class="skip" href="#content">Skip to page content</a>
 <div class="frame">
   <aside class="side" aria-label="Room Safety">

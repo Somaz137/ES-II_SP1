@@ -761,9 +761,23 @@ function wireCopyLink() {
   });
 }
 
+// A status older than not_watched_after_s: nobody watches the patient. The cover has no close
+// control and no sound; it goes away when a new status arrives. The tab title warns in a hidden tab.
+const BASE_TITLE = document.title;
+function renderNotWatched(v) {
+  const cover = $("not-watched");
+  const on = !!v && !!v.status && !!v.health?.monitor?.not_watched;
+  if (on) {
+    const at = new Date(v.status.updated_at * 1000).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+    $("not-watched-text").textContent = `Monitor not recovered since ${at} · the patient is not watched · check the room`;
+  }
+  cover.hidden = !on;
+  document.title = on ? "⚠ NOT WATCHED · " + BASE_TITLE : BASE_TITLE;
+}
 function render() {
   if (!latest) return;
   const v = latest;
+  renderNotWatched(v);
   renderTop(v);
   renderOnline(v.online);
   renderAttention(v, false);
