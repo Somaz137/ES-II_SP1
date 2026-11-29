@@ -1,0 +1,72 @@
+{% extends "admin_base.html" %}
+{% block title %}Rooms{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static', filename='rooms_admin.js') }}"></script>{% endblock %}
+{% block content %}
+<section class="card" aria-labelledby="rooms-title">
+  <h2 id="rooms-title">Rooms</h2>
+  <p class="help">The system runs at most {{ max_rooms }} rooms. A removed room keeps its stored data until the normal deletion.</p>
+  <table class="plain-table">
+    <thead><tr><th>Name</th><th>Board</th><th>Camera</th><th></th></tr></thead>
+    <tbody>
+    {% for room in rooms %}
+    <tr>
+      <td>{{ room.name }}{% if room.simulated %} <span class="chip" data-tone="amber">SIMULATED</span>{% endif %}</td>
+      <td>{{ room.board }}</td><td>{{ room.camera or "none" }}</td>
+      <td>{% if can_change %}
+        <form method="post" action="/rooms/remove" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="room_id" value="{{ room.id }}">
+          {% if online_admin_pin %}<input name="admin_pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" aria-label="Your own PIN" placeholder="Your PIN" required>{% endif %}
+          <button class="btn btn-sm btn-red">Remove room</button>
+        </form>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="4">No rooms yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card" aria-labelledby="cameras-title">
+  <h2 id="cameras-title">Cameras</h2>
+  <p class="help">Check camera takes one picture and says if it sees a person. The picture is not saved.{% if can_preview %} Preview shows the live picture for {{ preview_s }} s. It is never saved.{% else %} The live preview is only on the computer of the system.{% endif %}</p>
+  {% if online_admin_pin %}<div class="field"><label for="check-pin">Your own PIN, to check a camera</label>
+    <input id="check-pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></div>{% endif %}
+  <ul class="device-list" id="camera-list" data-csrf="{{ csrf_token }}">
+    {% for camera in cameras %}
+    <li>
+      <span class="device-name">{{ camera.name }}</span>
+      {% if camera.used_by %}<span class="chip" data-tone="amber">In use by {{ camera.used_by }}</span>
+      {% else %}
+      <button type="button" class="btn btn-sm" data-check="{{ camera.path }}">Check camera</button>
+      {% if can_preview %}<button type="button" class="btn btn-sm" data-preview="{{ camera.path }}" data-seconds="{{ preview_s }}">Preview</button>{% endif %}
+      {% endif %}
+    </li>
+    {% else %}<li>No camera found.</li>{% endfor %}
+  </ul>
+  <p class="meta" id="camera-result" role="status" aria-live="polite"></p>
+  {% if can_preview %}<img id="camera-preview" alt="Live camera preview" hidden>{% endif %}
+</section>
+{% if can_change %}
+<section class="card" aria-labelledby="add-room-title">
+  <h2 id="add-room-title">Add a room</h2>
+  {% if rooms | length >= max_rooms %}<p class="help">The limit of {{ max_rooms }} rooms is reached. Remove a room first.</p>{% else %}
+  <form method="post" action="/rooms/add" id="add-room-form" data-csrf="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="room-name">Room name</label>
+      <input id="room-name" name="name" maxlength="60" autocomplete="off" required></div>
+    <div class="field"><label for="room-board">Board</label>
+      <select id="room-board" name="board">
+        <option value="simulated">Simulated (no board)</option>
+        {% for board in boards %}<option value="{{ board.path }}"{% if board.used_by %} disabled{% endif %}>{{ board.name }}{% if board.used_by %} · In use by {{ board.used_by }}{% endif %}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="room-camera">Camera</label>
+      <select id="room-camera" name="camera">
+        <option value="">No camera</option>
+        {% for camera in cameras %}<option value="{{ camera.path }}"{% if camera.used_by %} disabled{% endif %}>{{ camera.name }}{% if camera.used_by %} · In use by {{ camera.used_by }}{% endif %}</option>{% endfor %}
+      </select></div>
+    {% if online_admin_pin %}
+    <div class="field"><label for="room-admin-pin">Your own PIN, to confirm</label>
+      <input id="room-admin-pin" name="admin_pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" required></div>
+    {% endif %}
+    <div class="acts"><button class="btn btn-primary">Add room</button></div>
+  </form>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

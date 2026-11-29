@@ -257,6 +257,9 @@ def test_only_admin_manages_users_and_rooms(online):
     sign_in(client, NURSE_PIN, name="anna")
     token = csrf(client, "/room/1/limits")
     assert client.get("/users", base_url=BASE).status_code == 403
+    assert client.get("/rooms", base_url=BASE).status_code == 403
+    assert client.post("/rooms/add", data={"name": "x", "board": "simulated", "csrf_token": token,
+                                           "admin_pin": NURSE_PIN}, base_url=BASE).status_code == 403
     for path, form in [("/users/add", {"name": "x1", "role": "admin", "pin": "11112222"}),
                        ("/users/remove", {"name": "vera"}), ("/users/reset-pin", {"name": "sara", "pin": "11112222"})]:
         assert client.post(path, data={**form, "csrf_token": token, "admin_pin": NURSE_PIN},

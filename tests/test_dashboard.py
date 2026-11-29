@@ -777,3 +777,175 @@ def test_room_pages_link_to_their_own_room(rooms_app):
     page = client.get("/room/2/limits").get_data(as_text=True)
     assert 'action="/room/2/profile"' in page and 'href="/room/2/trends"' in page and 'href="/"' in page
     assert 'data-room-id="2"' in page and "Bravo" in page
+
+
+# ---------- Rooms page, camera check and preview (CR-1) ----------
+
+CAM_A = "/dev/v4l/by-id/usb-Cam_A-video-index0"
+CAM_B = "/dev/v4l/by-path/pci-0:2-usb-0:2:1.0-video-index0"
+BOARD_B = "/dev/serial/by-id/usb-Espressif_ESP32-S3_BBB-if00"
+
+
+class FakeDevices:
+    def list_boards(self):
+        return [BOARD, BOARD_B]
+
+    def list_cameras(self):
+        return [CAM_A, CAM_B]
+
+
+class FakeCameras:
+    """Stands in for OpenCV and the person detector: no camera is opened."""
+
+    def __init__(self, seen=True, frames=1000):
+        self.seen, self.count, self.checked, self.opened = seen, frames, [], []
+
+    def check(self, camera):
+        self.checked.append(camera)
+        return self.seen
+
+    def frames(self, camera):
+        self.opened.append(camera)
+        for number in range(self.count):
+            yield b"JPEG%d" % number
+
+
+@pytest.fixture
+def rooms_admin(tmp_path):
+    pytest.importorskip("flask")
+    from dashboard import create_app
+    from rooms import RoomRegistry
+
+    registry = RoomRegistry(tmp_path / "rooms.sqlite3", max_rooms=3)
+    registry.add("Alpha", BOARD, CAM_A)
+    clock, cameras = [0.0], FakeCameras()
+
+    def make(**extra):
+        return create_app(registry=registry, devices=FakeDevices(), camera_tools=cameras, preview_s=60,
+                          clock=lambda: clock[0], **extra).test_client()
+    return make, registry, cameras, clock
+
+
+def test_in_use_device_shown_and_not_selectable(rooms_admin):
+    make, registry, _, _ = rooms_admin
+    page = make().get("/rooms").get_data(as_text=True)
+    assert "In use by Alpha" in page or "In use by Room 1" in page
+    assert re.search(r'<option[^>]*value="%s"[^>]*disabled' % re.escape(BOARD), page)
+    assert re.search(r'<option[^>]*value="%s"[^>]*disabled' % re.escape(CAM_A), page)
+    assert not re.search(r'<option[^>]*value="%s"[^>]*disabled' % re.escape(CAM_B), page)
+    assert "data-preview=\"%s\"" % CAM_A not in page and "data-preview=\"%s\"" % CAM_B in page
+
+
+def test_add_a_room_from_the_page_and_the_device_in_use_is_refused(rooms_admin):
+    make, registry, _, _ = rooms_admin
+    client = make()
+    response = client.post("/rooms/add", data={"name": "Bravo", "board": BOARD_B, "camera": CAM_B})
+    assert response.status_code == 200 and [room.name for room in registry.list()] == ["Alpha", "Bravo"]
+    response = client.post("/rooms/add", data={"name": "Charlie", "board": BOARD, "camera": ""})
+    assert response.status_code == 400 and "in use" in response.get_data(as_text=True)
+    response = client.post("/rooms/add", data={"name": "Charlie", "board": "/dev/ttyACM0", "camera": ""})
+    assert response.status_code == 400 and len(registry.list()) == 2  # only listed devices
+
+
+def test_room_add_remove_writes_event(rooms_admin):
+    make, registry, _, _ = rooms_admin
+    client = make()
+    client.post("/rooms/add", data={"name": "Bravo", "board": "simulated", "camera": ""})
+    messages = [event["message"] for event in registry.store(1).events()]
+    assert "Room Bravo added by local." in messages
+    assert client.post("/rooms/remove", data={"room_id": "2"}).status_code == 200
+    assert [room.name for room in registry.list()] == ["Alpha"]
+    assert "Room Bravo removed by local." in [event["message"] for event in registry.store(1).events()]
+    assert client.post("/rooms/remove", data={"room_id": "9"}).status_code == 400
+
+
+def test_check_camera_returns_person_seen(rooms_admin):
+    make, _, cameras, _ = rooms_admin
+    client = make()
+    response = client.post("/rooms/check-camera", data={"camera": CAM_B})
+    assert response.json == {"person_seen": True} and cameras.checked == [CAM_B]
+    cameras.seen = False
+    assert client.post("/rooms/check-camera", data={"camera": CAM_B}).json == {"person_seen": False}
+    assert client.post("/rooms/check-camera", data={"camera": CAM_A}).status_code == 409  # in use by a room
+    assert client.post("/rooms/check-camera", data={"camera": "/dev/video0"}).status_code == 400
+    assert cameras.checked == [CAM_B, CAM_B]
+
+
+def test_preview_refused_for_in_use_camera(rooms_admin):
+    make, _, cameras, _ = rooms_admin
+    client = make()
+    assert client.get("/rooms/preview", query_string={"camera": CAM_A}).status_code == 409
+    assert client.get("/rooms/preview", query_string={"camera": "/dev/video0"}).status_code == 400
+    assert cameras.opened == []
+
+
+def test_preview_stops_after_60_s_and_writes_one_event(rooms_admin):
+    make, registry, cameras, clock = rooms_admin
+
+    def ticking(camera):
+        for number in range(1000):
+            clock[0] += 10  # each frame takes 10 s on the fake clock
+            yield b"JPEG%d" % number
+    cameras.frames = ticking
+    client = make()
+    response = client.get("/rooms/preview", query_string={"camera": CAM_B})
+    assert response.status_code == 200 and response.mimetype == "multipart/x-mixed-replace"
+    body = response.get_data()
+    assert body.count(b"image/jpeg") == 5  # frames at 10 s to 50 s; the one at 60 s is past the limit
+    assert response.headers["Cache-Control"] == "no-store"
+    events = [event for event in registry.store(1).events() if event["kind"] == "camera_preview"]
+    assert len(events) == 1 and CAM_B in events[0]["message"] and "by local" in events[0]["message"]
+    # the camera is free again: a second preview can start
+    assert client.get("/rooms/preview", query_string={"camera": CAM_B}).status_code == 200
+
+
+def test_preview_frames_are_not_stored(rooms_admin, tmp_path):
+    make, registry, _, _ = rooms_admin
+    make().get("/rooms/preview", query_string={"camera": CAM_B}).get_data()
+    assert not [path for path in tmp_path.rglob("*") if path.suffix in {".jpg", ".jpeg", ".png"}]
+    assert b"JPEG" not in registry.store(1).path.read_bytes()
+
+
+def test_preview_refused_online(tmp_path):
+    pytest.importorskip("flask")
+    from dashboard import create_app
+    from rooms import RoomRegistry
+    from users import UserStore
+
+    users = UserStore(tmp_path / "u.yaml")
+    users.add("sara", "admin", "12345678")
+    registry = RoomRegistry(tmp_path / "rooms.sqlite3")
+    registry.add("Alpha", "simulated", None)
+    cameras = FakeCameras()
+    app = create_app(registry=registry, online=True, secret={"secret_key": "k" * 40}, users=users,
+                     devices=FakeDevices(), camera_tools=cameras)
+    client = app.test_client()
+    base = "https://x.trycloudflare.com"
+    page = client.get("/signin", base_url=base).get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    client.post("/signin", data={"name": "sara", "pin": "12345678", "csrf_token": token}, base_url=base)
+    assert client.get("/rooms", base_url=base).status_code == 200
+    assert client.get("/rooms/preview", query_string={"camera": CAM_B}, base_url=base).status_code == 403
+    assert cameras.opened == []
+    page = client.get("/rooms", base_url=base).get_data(as_text=True)
+    assert "data-preview" not in page
+    # a change needs the admin's own PIN again
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    form = {"name": "Bravo", "board": "simulated", "camera": "", "csrf_token": token}
+    assert client.post("/rooms/add", data=form, base_url=base).status_code == 403
+    assert len(registry.list()) == 1
+    assert client.post("/rooms/add", data={**form, "admin_pin": "12345678"}, base_url=base).status_code == 200
+    assert len(registry.list()) == 2
+    assert client.post("/rooms/check-camera", data={"camera": CAM_B, "csrf_token": token},
+                       base_url=base).status_code == 403  # no PIN
+    assert cameras.checked == []
+
+
+def test_preview_frees_the_camera_when_the_page_closes(rooms_admin):
+    make, _, _, _ = rooms_admin
+    client = make()
+    response = client.get("/rooms/preview", query_string={"camera": CAM_B}, buffered=False)
+    next(iter(response.response))  # the page reads one frame, then closes
+    assert client.get("/rooms/preview", query_string={"camera": CAM_B}).status_code == 409
+    response.close()
+    assert client.get("/rooms/preview", query_string={"camera": CAM_B}).status_code == 200

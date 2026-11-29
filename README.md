@@ -94,6 +94,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/occupancy_rule.py` | The confirmation and hold rule. Pure logic, no clock reads. | You change when the room counts as occupied. |
 | `src/occupancy_override.py` | The manual occupancy setting: reads the stored request, applies its expiry, logs changes, starts the camera hold. | You change the override. |
 | `src/bsec_state_store.py` | The Bosch calibration state file `<database name>.bsec_state.json`, replies to the board's requests. | You change the BSEC save or restore. |
+| `src/devices.py` | Lists boards and cameras by stable name; camera check and preview for the Rooms page. | You change the Rooms page or add a device type. |
 | `src/online_auth.py` | Session key (read only), sign-in rate limit, CSRF tokens. | You change online sign-in. |
 | `src/users.py` | Online users: names, roles, PIN hashes (`online_users.yaml`). | You change users or roles. |
 | `src/online_tunnel.py` | Starts and watches `cloudflared`. | You change online access. |
@@ -293,7 +294,7 @@ A room has a name, a board and a camera:
 - A board or camera that a room uses cannot be given to a second room.
 - A new room has no limits. Its limits are set on its Patient limits page.
 
-Add and list rooms (the Rooms page for this comes later):
+Add and list rooms (or use the Rooms page, below):
 
 ```text
 python src/monitor.py --add-room "Room 1" --board /dev/serial/by-id/usb-Espressif_ESP32-S3-... --camera /dev/v4l/by-id/usb-Generic_Integrated_Camera_0001-video-index0
@@ -469,6 +470,10 @@ python src/dashboard.py --online
 Roles: **viewer** sees the pages. **nurse** also uses Silence, Acknowledge, occupancy and the patient limits (change, Remove limit). **admin** also manages users and rooms. Each control checks the role on the server. On this computer there is no sign-in: it counts as admin, and events say "by local". Events name the user, for example "Alarm silenced by anna (online)".
 
 Users page (`/users`, admin only, also online): add a user, remove a user, reset a PIN. Online, the admin enters their own PIN again before each change. Each change is an event. The last admin cannot be removed. Terminal commands for the same (the first admin, or a dashboard that does not work): `--add-user NAME --role ROLE`, `--remove-user NAME`, `--reset-pin NAME`, `--list-users`. The session key stays in `src/config/online_secret.yaml`; the code only reads `secret_key` from it and ignores an old `password_hash` (the shared password is gone). Without the file, the session key lives until `dashboard.py` stops. Without an admin user or without `cloudflared`, the local dashboard still runs and the System page says why online access is off or failed. Stop online access by stopping `dashboard.py`. Port, program path and sign-in lifetime are in `src/config/runtime.yaml`. Design: [online access](report/design_notes/superpowers/specs/2026-11-19-online-access-design.md).
+
+### Rooms page
+
+`/rooms` (admin; on this computer, and online for admins) lists the rooms, the boards and the cameras that are plugged in (by their stable `/dev/serial/by-id/...` and `/dev/v4l/...` names, `video-index0` only). A device that a room uses shows "In use by <room>" and cannot be chosen. Add a room (name, board or simulated, camera or none) and Remove a room there. The limit is `max_rooms` (`src/config/system.yaml`). Online, an admin enters their own PIN again for each change. **Check camera** takes one picture and says if a person is in it. **Preview** shows the live picture for `camera_preview_s` seconds (`runtime.yaml`, 60). It is only on this computer, it is refused online and for a camera that a room uses, and the pictures are never saved. Adding, removing and each preview are events. The monitor starts or stops the room at its next fault check (5 s).
 
 ## Dashboard
 

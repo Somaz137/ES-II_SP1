@@ -77,6 +77,7 @@ RUNTIME_DEFAULTS = {
     "person_confidence": 0.5,
     "monitor_error_report_s": 600,
     "not_watched_after_s": 60,
+    "camera_preview_s": 60,
 }
 # Keys that were renamed: the loader refuses the old name and says what the new name is.
 RENAMED_RUNTIME_KEYS = {"occupancy_override_s": "not_occupied_override_s"}

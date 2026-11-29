@@ -12,7 +12,7 @@ import re
 import time
 from uuid import uuid4
 
-from flask import Flask, abort, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, session, url_for
 
 from occupancy_override import MODES
 from online_auth import SECRET_FILE, LoginLimiter, new_csrf_token, new_session_key, prompt_pin, read_secret, tokens_match
@@ -20,9 +20,11 @@ from users import ROLES, USERS_FILE, User, UserStore, validate_pin
 
 from room_store import (DEFAULT_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
                         validate_label)
+import devices as device_lists
 from rooms import SIMULATED, BroadcastEvents, FixedRegistry, Room, open_registry
 from air_quality import index_buckets
-from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, SYSTEM_DEFAULTS, load_online_settings
+from settings import (LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, SYSTEM_DEFAULTS, load_online_settings,
+                      load_runtime_settings, load_system_settings)
 
 
 # (endpoint, path after /room/<id>, title) for each page of one room, in navigation order.
@@ -317,7 +319,8 @@ def room_card(room, status, now):
 
 
 def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel=None, session_hours=8,
-               limiter=None, registry=None, users=None):
+               limiter=None, registry=None, users=None, devices=None, camera_tools=None,
+               preview_s=RUNTIME_DEFAULTS["camera_preview_s"], clock=time.monotonic):
     """The local origin (full controls), or with `online` the origin cloudflared points at.
 
     `registry` lists the rooms. Without it, `path` is the data file of one room (a development aid and
@@ -332,6 +335,10 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
     if registry is None:
         registry = FixedRegistry(Room(1, "Room 1", SIMULATED if demo else "single-room", None), path)
     broadcast = BroadcastEvents(registry)
+    devices = devices or device_lists
+    camera_tools = camera_tools or device_lists.CameraTools()
+    preview = {"camera": None}  # the camera that has a preview now; one at a time, so two pages cannot fight for it
+    preview_lock = threading.Lock()
     trend_cache = {}  # (room id, window) -> (cached at, series)
     lifetime_s = session_hours * 3600
     if online:
@@ -797,11 +804,142 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         name, pin = request.form.get("name", ""), request.form.get("pin", "")
         return change_users(lambda: (users.reset_pin(name, pin), f"PIN reset for {name}")[1], "user_pin_reset")
 
+    def device_rows():
+        """Boards and cameras that are plugged in, each with the room that uses it (None when free)."""
+        used = registry.in_use()
+        rooms = {room.id: room.name for room in registry.list()}
+        row = lambda path: {"path": path, "name": path.rsplit("/", 1)[-1],
+                            "used_by": rooms.get(used.get(path)), "previewing": preview["camera"] == path}
+        return [row(path) for path in devices.list_boards()], [row(path) for path in devices.list_cameras()]
+
+    def render_rooms(error=None, notice=None, code=200):
+        boards, cameras = device_rows()
+        return render_template("rooms.html", page="rooms", rooms=registry.list(), boards=boards, cameras=cameras,
+                               error=error, notice=notice, online_admin_pin=online, can_preview=not online,
+                               can_change=hasattr(registry, "add"), max_rooms=getattr(registry, "max_rooms", 1),
+                               preview_s=preview_s), code
+
+    @app.get("/rooms")
+    def rooms_page():
+        need("admin")
+        return render_rooms()
+
+    def change_rooms(action, done):
+        """Add or remove a room for an admin: role, PIN again (online), the change, then one event for every room."""
+        admin = need("admin")
+        if not hasattr(registry, "add"):
+            abort(404)
+        if not admin_pin_ok(admin):
+            return render_rooms("Enter your own PIN again to confirm this change.", code=403)
+        try:
+            words = action()
+        except (ValueError, OSError) as problem:
+            return render_rooms(str(problem), code=400)
+        broadcast.add_event(done, f"{words} by {by_words(admin)}.")
+        return render_rooms(notice=f"{words}.")
+
+    def listed(kind, value):
+        """A device the page may use: it is plugged in now. Nothing else is opened, so a typed path does no harm."""
+        if value == "" and kind == "camera":
+            return None
+        if value == SIMULATED and kind == "board":
+            return SIMULATED
+        if value not in (devices.list_boards() if kind == "board" else devices.list_cameras()):
+            raise ValueError(f"That {kind} is not plugged in. Choose one from the list.")
+        return value
+
+    @app.post("/rooms/add")
+    def rooms_add():
+        name = request.form.get("name", "").strip()
+
+        def add():
+            board, camera = listed("board", request.form.get("board", "")), listed("camera", request.form.get("camera", ""))
+            if camera and preview["camera"] == camera:
+                raise ValueError("The camera shows a preview now. Close the preview first.")
+            registry.add(name, board, camera)
+            return f"Room {name} added"
+        return change_rooms(add, "room_added")
+
+    @app.post("/rooms/remove")
+    def rooms_remove():
+        def remove():
+            room_id = request.form.get("room_id", "")
+            room = registry.get(int(room_id)) if room_id.isdigit() else None
+            if room is None:
+                raise ValueError("There is no such room.")
+            registry.remove(room.id)
+            return f"Room {room.name} removed"
+        return change_rooms(remove, "room_removed")
+
+    def camera_for_use():
+        """The camera of the request, if it is plugged in and no room or preview uses it."""
+        try:
+            camera = listed("camera", request.form.get("camera", request.args.get("camera", "")))
+        except ValueError as problem:
+            abort(400, description=str(problem))
+        if not camera:
+            abort(400, description="Choose a camera.")
+        owner = registry.in_use().get(camera)
+        if owner is not None:
+            room = registry.get(owner)
+            abort(409, description=f"The camera is in use by {room.name if room else 'a room'}.")
+        return camera
+
+    @app.post("/rooms/check-camera")
+    def rooms_check_camera():
+        admin = need("admin")
+        if not admin_pin_ok(admin):
+            abort(403, description="Enter your own PIN again.")
+        camera = camera_for_use()
+        if preview["camera"] == camera:
+            abort(409, description="The camera shows a preview now.")
+        try:
+            return jsonify(person_seen=bool(camera_tools.check(camera)))
+        except Exception as problem:  # any camera or detector failure is one answer for the page
+            return jsonify(error=f"The camera check failed: {problem}"), 503
+
+    @app.get("/rooms/preview")
+    def rooms_preview():
+        need("admin")
+        if online:
+            abort(403, description="The camera preview is only on this computer.")
+        camera = camera_for_use()
+        with preview_lock:
+            if preview["camera"] is not None:
+                abort(409, description="A camera preview is open already.")
+            preview["camera"] = camera
+        frames = camera_tools.frames(camera)
+        broadcast.add_event("camera_preview", f"Camera preview started for {camera} by {by_words(current_user())}.")
+
+        def release():
+            """The camera is free again. Safe to call twice: at the end of the stream and when the response closes."""
+            close = getattr(frames, "close", None)
+            if close:
+                close()
+            if preview["camera"] == camera:
+                preview["camera"] = None
+
+        def stream():
+            started = clock()
+            try:
+                for frame in frames:
+                    if clock() - started >= preview_s:
+                        break
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(frame)
+                           + frame + b"\r\n")
+            finally:  # the page closed (GeneratorExit), the time ended or the camera failed
+                release()
+        response = Response(stream(), mimetype="multipart/x-mixed-replace; boundary=frame")
+        response.headers["Cache-Control"] = "no-store"
+        response.call_on_close(release)
+        return response
+
     return app
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
 RUNTIME_FILE = PROJECT_DIR / "config" / "runtime.yaml"
+SYSTEM_FILE = PROJECT_DIR / "config" / "system.yaml"
 
 
 def record_tunnel_change(store, state):
@@ -914,12 +1052,19 @@ def main(argv=None):
     parser.add_argument("--users", type=Path, default=USERS_FILE, help=argparse.SUPPRESS)
     parser.add_argument("--secret", type=Path, default=SECRET_FILE, help=argparse.SUPPRESS)
     parser.add_argument("--runtime", type=Path, default=RUNTIME_FILE)
+    parser.add_argument("--system", type=Path, default=SYSTEM_FILE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     store = UserStore(args.users)
     if args.add_user or args.remove_user or args.reset_pin or args.list_users:
         return user_command(args, store)
     path = args.db or DEFAULT_DB
-    registry = None if args.db else open_registry(demo=args.demo, path=args.rooms_db)
+    try:  # the limit on rooms and the preview time come from the same files as the monitor's
+        system, runtime = load_system_settings(args.system), load_runtime_settings(args.runtime)
+    except (OSError, ValueError) as problem:
+        print(f"Settings were not read ({problem}). The built-in defaults apply.")
+        system, runtime = SYSTEM_DEFAULTS, RUNTIME_DEFAULTS
+    registry = None if args.db else open_registry(demo=args.demo, path=args.rooms_db, max_rooms=system["max_rooms"],
+                                                  new_room_hold_s=system["new_room_hold_s"])
     tunnel = None
     if args.online:
         try:
@@ -934,7 +1079,8 @@ def main(argv=None):
                   "--add-user NAME --role admin, then start again with --online. The local dashboard runs now.")
         elif settings:
             tunnel = start_online(path, args.demo, secret, settings, registry, store)
-    create_app(path, demo=args.demo, tunnel=tunnel, registry=registry, users=store).run(
+    create_app(path, demo=args.demo, tunnel=tunnel, registry=registry, users=store,
+               preview_s=runtime["camera_preview_s"]).run(
         host="127.0.0.1", port=LOCAL_DASHBOARD_PORT)
     return 0
 
