@@ -52,10 +52,10 @@ def load_alert_settings(path: str | Path) -> dict[str, Any]:
 
 # Optional host timing keys. Defined once; the demo and the dashboard use these values too.
 RUNTIME_DEFAULTS = {
-    "reading_gap_limit_s": 6,
-    "status_stale_after_s": 15,
-    "dashboard_refresh_s": 10,
-    "camera_interval_s": 10,
+    "reading_gap_limit_s": 10,
+    "status_stale_after_s": 9,
+    "dashboard_refresh_s": 5,
+    "camera_interval_s": 5,
     "readings_retention_days": 7,
     "alarm_confirm_timeout_s": 2,
     "occupancy_confirm_s": 120,

@@ -38,7 +38,7 @@ status_output.py      the status record the monitor publishes
 dashboard.py          Flask pages on 127.0.0.1:5000 and GET /api/room
 
 alarm.py              alarm level 0/1/2, silence, confirmation -> ALARM line to the board
-occupancy.py          camera check every 10 s (YOLOX person detector, no frame saved)
+occupancy.py          camera check every 5 s (YOLOX person detector, no frame saved)
 person_detector.py    YOLOX person model on OpenCV (cv2.dnn)
 occupancy_rule.py     confirmation and hold rule (pure logic)
 occupancy_override.py manual occupancy setting, 15-minute expiry
@@ -75,7 +75,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/room_store.py` | SQLite store and the patient profile file. | You change storage. |
 | `src/status_output.py` | Builds the published status record. | You add a status field. |
 | `src/alarm.py` | Alarm level, silence and board confirmation (pure logic). | You change the local alarm. |
-| `src/occupancy.py` | Camera worker: one check every 10 s, one frame at a time. Saves no frame. | You change occupancy. |
+| `src/occupancy.py` | Camera worker: one check every 5 s, one frame at a time. Saves no frame. | You change occupancy. |
 | `src/person_detector.py` | YOLOX person detector on `cv2.dnn`. Checks the model file and its SHA-256. | You change the detector. |
 | `src/occupancy_rule.py` | The confirmation and hold rule. Pure logic, no clock reads. | You change when the room counts as occupied. |
 | `src/occupancy_override.py` | The manual occupancy setting: reads the stored request, applies its expiry, logs changes, starts the camera hold. | You change the override. |
@@ -84,7 +84,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/online_tunnel.py` | Starts and watches `cloudflared`. | You change online access. |
 | `src/settings.py` | Loads and checks the three YAML files. Holds the defaults and the demo values. | You add a setting. |
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
-| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 6 s, dashboard overdue 15 s and refresh 10 s, camera 10 s, occupancy rule and override keys, person confidence, retention 7 days, alarm confirmation 2 s, online access options. | You tune host timing. |
+| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, retention 7 days, alarm confirmation 2 s, online access options. | You tune host timing. |
 | `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s). | You change the fault timeouts. |
 | `src/config/system.yaml` | Air-quality and dust limits (off as shipped), word bands, dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
 | `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
@@ -131,17 +131,17 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 
 | Rule | Value | Effect |
 |---|---|---|
-| Reading gap (`reading_gap_limit_s`) | 6 s | A BME680 reading older than 6 s is not current. A gap of more than 6 s between readings restarts the sustained timers. The same rule applies to dust records. |
+| Reading gap (`reading_gap_limit_s`) | 10 s | A BME680 reading older than 10 s is not current. A gap of more than 10 s between readings restarts the sustained timers. The same rule applies to dust records. |
 | Sensor timeout (`sensor_error_timeout_s`) | 120 s | 120 s of BME680 errors raises the BME680 alert. 120 s with no dust reading at or above the floor raises the dust alert. |
 | Communication timeout (`communication_timeout_s`) | 120 s | 120 s with no reading, sensor error or dust line raises the communication alert. |
 | Fault check (`fault_check_interval_s`) | 5 s | Timers, dashboard requests and the alarm resend run at this interval. |
-| Camera (`camera_interval_s`) | 10 s | One camera check every 10 s. The camera counts as working while a check other than "failed" is at most 30 s old (3 intervals). |
-| Occupancy confirmation (`occupancy_confirm_s`, `occupancy_confirm_fraction`) | 120 s, 0.75 | The room becomes occupied when 75 % of the checks in the last 120 s saw a person (9 of 12 at a 10 s interval). The window must be full. |
+| Camera (`camera_interval_s`) | 5 s | One camera check every 5 s. The camera counts as working while a check other than "failed" is at most 15 s old (3 intervals). |
+| Occupancy confirmation (`occupancy_confirm_s`, `occupancy_confirm_fraction`) | 120 s, 0.75 | The room becomes occupied when 75 % of the checks in the last 120 s saw a person (18 of 24 at a 5 s interval). The window must be full. |
 | Occupancy hold (`occupancy_hold_s`) | 900 s | Occupied stays until no check has seen a person for 900 s. |
 | Occupancy override (`occupancy_override_s`) | 900 s | A manual setting applies for 900 s, then the camera decides again. |
 | Person confidence (`person_confidence`) | 0.5 | The lowest person score that counts as a sighting. It must be more than 0 and less than 1. |
-| Dashboard refresh (`dashboard_refresh_s`) | 10 s | The page reloads its data every 10 s. |
-| Monitor overdue (`status_stale_after_s`) | 15 s | A monitor status older than 15 s shows as "Monitor overdue". |
+| Dashboard refresh (`dashboard_refresh_s`) | 5 s | The page reloads its data every 5 s. |
+| Monitor overdue (`status_stale_after_s`) | 9 s | A monitor status older than 9 s shows as "Monitor overdue". |
 | Alarm confirmation (`alarm_confirm_timeout_s`) | 2 s | With no board reply in 2 s the alarm shows as unreachable. |
 | Reading retention (`readings_retention_days`) | 7 days | The monitor deletes older readings every hour. Events are kept. |
 
@@ -160,7 +160,7 @@ Only limit alerts sound the buzzer. Communication, BME680 and dust faults light 
 | BME680 | 120 s of sensor errors or incomplete readings with no valid reading. Repeated errors do not restart the wait. The wait pauses while communication is timed out. Also: no BME680 reading for 120 s while dust lines still arrive. | The next valid reading, with no acknowledgment. | Level 1 (LED). |
 | Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | The next dust reading at or above the floor. | Level 1 (LED). |
 | Patient profile | The profile file is invalid. Monitoring continues on the last valid profile. | A valid file. | None. Dashboard and event only. |
-| Patient limit (temperature, humidity, pressure) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | One in-range reading, or the value crosses to the other limit. A stale reading, a gap over 6 s, unknown occupancy or a changed profile also ends the alert and restarts the timer. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
+| Patient limit (temperature, humidity, pressure) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | One in-range reading, or the value crosses to the other limit. A stale reading, a gap over 10 s, unknown occupancy or a changed profile also ends the alert and restarts the timer. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
 | System limit: air quality (Bosch index) | The index stays above `air_quality.upper_limit` for `hold_s`. The index must be current (accuracy 2 or 3) and the room occupied. Off as shipped (no value set). | As for patient limits. "Calibrating" also ends it. | Level 2. Level 1 after silence. |
 | System limit: dust estimate | The estimate stays above `dust.upper_limit` for `hold_s`. The baseline must exist and the room must be occupied. Off as shipped. | As for patient limits. A missing baseline also ends it. | Level 2. Level 1 after silence. |
 
@@ -180,7 +180,7 @@ Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
 
 Occupancy:
 
-The camera worker (`occupancy.py`) opens the camera, reads one frame, releases it and runs the YOLOX person detector every 10 s. It keeps no frame. The rule (`occupancy_rule.py`) turns the check results into a state. A manual setting (`occupancy_override.py`) can replace that state.
+The camera worker (`occupancy.py`) opens the camera, reads one frame, releases it and runs the YOLOX person detector every 5 s. It keeps no frame. The rule (`occupancy_rule.py`) turns the check results into a state. A manual setting (`occupancy_override.py`) can replace that state.
 
 | State | When | Effect |
 |---|---|---|
@@ -221,7 +221,7 @@ Communication details:
 - The dashboard shows the acknowledge button only after contact is back and while the monitor status is current. The monitor applies the acknowledgment at its next fault check. The event history records the acknowledgment and the cleared alert as two entries.
 - The communication tracker also supports an acknowledgment during an outage. It dismisses the alert and starts another 120 s wait. The dashboard does not offer this. An acknowledgment never changes the real last-contact time.
 - Before the first complete reading, the state has no values and no measurement time. The status is "waiting for the first measurement". Recognized errors change the input status even then. The 120 s communication wait still runs from the start of the monitor.
-- An incomplete reading counts as communication and as a sensor error. The sensor alert still waits the full error time. The dashboard shows the previous values with the time of the last BME680 reading and labels the latest input status. When the monitor status is older than 15 s, it labels the values as retained. It must not show retained values as fresh.
+- An incomplete reading counts as communication and as a sensor error. The sensor alert still waits the full error time. The dashboard shows the previous values with the time of the last BME680 reading and labels the latest input status. When the monitor status is older than 9 s, it labels the values as retained. It must not show retained values as fresh.
 - Expected Bosch warm-up does not start a sensor-error wait. Real communication loss or measurement errors follow the normal fault rules.
 
 Other states on the dashboard:
@@ -402,7 +402,7 @@ python src/dashboard.py --online
 
 ## Dashboard
 
-The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 10 s. It shows the last monitor update, readings, occupancy, 24-hour trends, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are one-minute averages with minimum and maximum. Gas resistance and dust voltage are charted as system details and have no limit. Air quality and the dust estimate are shown with a word and an "estimate" label, and charted while current. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
+The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 5 s. It shows the last monitor update, readings, occupancy, 24-hour trends, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are one-minute averages with minimum and maximum. Gas resistance and dust voltage are charted as system details and have no limit. Air quality and the dust estimate are shown with a word and an "estimate" label, and charted while current. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
 
 ## Sharp dust sensor
 
@@ -481,8 +481,8 @@ See the [design](report/design_notes/superpowers/specs/2026-11-15-air-quality-du
 Patient limits apply to temperature, humidity and pressure. Each enabled measurement has a lower and upper limit. One sustained duration applies to all.
 The project supplies no patient limits. The demo example limit applies only to the simulator.
 A patient-limit alert starts when a breach lasts the sustained duration. One in-range reading ends it.
-Patient-limit alerts require occupied status and a fresh BME680 reading at most six seconds old (`reading_gap_limit_s`).
-Unknown occupancy, a stale reading, or a gap of more than six seconds between readings restarts the timer.
+Patient-limit alerts require occupied status and a fresh BME680 reading at most ten seconds old (`reading_gap_limit_s`).
+Unknown occupancy, a stale reading, or a gap of more than ten seconds between readings restarts the timer.
 A changed profile restarts all timers. An invalid profile file keeps the last valid profile and shows a profile fault.
 Communication, BME680, dust and profile fault alerts do not depend on occupancy.
 

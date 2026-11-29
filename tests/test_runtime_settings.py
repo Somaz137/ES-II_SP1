@@ -9,7 +9,7 @@ def test_runtime_file_loads_startup_snapshot(tmp_path):
     path = tmp_path / "runtime.yaml"
     path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n")
     first = load_runtime_settings(path)
-    path.write_text("fault_check_interval_s: 10\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.1\n")
+    path.write_text("fault_check_interval_s: 10\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.1\nstatus_stale_after_s: 20\n")
     assert first["fault_check_interval_s"] == 5
     assert load_runtime_settings(path)["fault_check_interval_s"] == 10
 
@@ -39,8 +39,8 @@ def test_three_key_file_loads_with_defaults(tmp_path):
     path = tmp_path / "runtime.yaml"
     path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n")
     loaded = load_runtime_settings(path)
-    assert RUNTIME_DEFAULTS == dict(reading_gap_limit_s=6, status_stale_after_s=15,
-                                    dashboard_refresh_s=10, camera_interval_s=10,
+    assert RUNTIME_DEFAULTS == dict(reading_gap_limit_s=10, status_stale_after_s=9,
+                                    dashboard_refresh_s=5, camera_interval_s=5,
                                     readings_retention_days=7, alarm_confirm_timeout_s=2,
                                     occupancy_confirm_s=120, occupancy_confirm_fraction=0.75,
                                     occupancy_hold_s=900, occupancy_override_s=900,
@@ -97,7 +97,7 @@ def test_defaults_import_without_pyyaml():
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                             cwd=Path(__file__).resolve().parents[1] / "src")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "6"
+    assert result.stdout.strip() == "10"
 
 
 @pytest.mark.parametrize("bad", [None, True, "2", 0, -1, float("inf"), float("nan"), 10 ** 1000])

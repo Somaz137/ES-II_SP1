@@ -114,3 +114,16 @@ def test_missing_file_reports_its_path(tmp_path):
 
     assert Path(error.value.filename) == path
 
+
+
+def test_runtime_timers_fit_together():
+    from settings import load_runtime_settings
+
+    runtime = load_runtime_settings(Path(__file__).resolve().parents[1] / "src" / "config" / "runtime.yaml")
+    assert runtime["reading_gap_limit_s"] == 10
+    assert runtime["status_stale_after_s"] == 9
+    assert runtime["dashboard_refresh_s"] == 5
+    assert runtime["camera_interval_s"] == 5
+    assert runtime["status_stale_after_s"] > (runtime["fault_check_interval_s"]
+                                             + runtime["serial_poll_interval_s"])
+    assert runtime["dashboard_refresh_s"] <= runtime["status_stale_after_s"]

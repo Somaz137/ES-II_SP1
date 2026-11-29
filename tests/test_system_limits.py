@@ -91,7 +91,7 @@ def test_air_quality_block_is_calibrating_until_bosch_accuracy_reaches_two(tmp_p
 def test_retained_index_is_not_shown_as_current(tmp_path):
     room = Room(tmp_path)
     room.step(0, reading(iaq=80))
-    status = room.step(10)  # older than the reading-gap limit
+    status = room.step(14)  # older than the reading-gap limit
     assert status["air_quality"]["state"] == "unavailable" and status["air_quality"]["value"] is None
     assert status["bsec_iaq"] == 80  # still available as a system detail
 
@@ -203,7 +203,7 @@ def test_limit_check_still_resets_after_a_gap_over_the_reading_limit(tmp_path):
     room.step(3, reading(), dust_mv=920)
     room.step(6, reading(), dust_mv=1600)
     assert room.step(9, reading(), dust_mv=1600)["limit_alerts"]
-    status = room.step(16, reading(), dust_mv=1600)  # 7 s gap: the baseline stays, the alert ends
+    status = room.step(20, reading(), dust_mv=1600)  # 11 s gap: the baseline stays, the alert ends
     assert room.kinds().count("limit_reset_reading") == 1
     assert status["dust_ugm3"]["state"] == "current" and status["limit_alerts"] == []
 
@@ -212,7 +212,7 @@ def test_stale_dust_record_is_not_current(tmp_path):
     room = Room(tmp_path, system(min_s=3))
     room.step(0, reading(), dust_mv=920)
     room.step(3, reading(), dust_mv=930)
-    status = room.step(10, reading())
+    status = room.step(14, reading())
     assert status["dust_ugm3"]["state"] == "unavailable" and status["dust_ugm3"]["value"] is None
     assert status["dust_ugm3"]["check"]["state"] == "off"
 
@@ -244,7 +244,7 @@ def test_dust_alert_stops_when_dust_records_stop(tmp_path):
     room.step(0, reading(), dust_mv=920)
     room.step(3, reading(), dust_mv=1600)
     assert room.step(6, reading(), dust_mv=1600)["limit_alerts"]
-    status = room.step(13, reading())
+    status = room.step(17, reading())
     assert status["limit_alerts"] == [] and room.kinds()[0] == "limit_reset_reading"
     assert "because dust readings are not current" in room.messages()[0]
     assert status["dust_ugm3"]["check"]["reason"] == "reading_not_current"

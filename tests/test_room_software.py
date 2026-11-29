@@ -155,7 +155,7 @@ def test_limit_monitoring_reasons(tmp_path):
     assert room.step(6, 24, "unknown")["limit_monitoring"] == {
         "state": "paused", "reason": "occupancy_unknown",
         "message": "Occupancy is unknown. Limit monitoring is paused."}
-    assert room.step(13)["limit_monitoring"] == {
+    assert room.step(17)["limit_monitoring"] == {
         "state": "paused", "reason": "reading_not_current",
         "message": "The BME680 reading is not current. Limit monitoring is paused."}
     room.store.profile_path.write_text("[]", encoding="utf-8")
@@ -222,7 +222,7 @@ def test_alert_end_by_profile_change_names_reason(tmp_path):
 
 def test_alert_end_by_stale_reading_names_reason(tmp_path):
     room = active_alert_room(tmp_path)
-    status = room.step(10)
+    status = room.step(17)
     assert not status["limit_alerts"] and not status["measurement_current"]
     assert room.kinds() == ["limit_reset_reading", "limit_alert"]
     assert "because readings are not current" in room.store.events()[0]["message"]
@@ -231,7 +231,7 @@ def test_alert_end_by_stale_reading_names_reason(tmp_path):
 def test_alert_end_by_reading_gap_names_reason(tmp_path):
     room = active_alert_room(tmp_path)
     assert room.step(5)["limit_alerts"]
-    assert not room.step(10, 31)["limit_alerts"]
+    assert not room.step(16, 31)["limit_alerts"]
     assert room.kinds() == ["limit_reset_reading", "limit_alert"]
 
 
