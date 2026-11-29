@@ -176,7 +176,7 @@ Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
 - "Silence alarm" on the dashboard stops the buzzer for the limit alerts shown. The LED stays on. A new limit alert sounds again. The silence is logged.
 - The dashboard shows the alarm as confirmed, pending or unreachable. Unreachable means the port is not connected, the write failed, or no reply came in 2 s.
 - Link lost: when the board gets no valid `ALARM` command for 30 s, the LED blinks (1 s on, 1 s off). The buzzer keeps its last state. The next valid command ends the blink.
-- No buzzer is connected now. On this bench, level 2 therefore gives only the LED.
+- The buzzer is an HW-508 module on GPIO13 (29 November 2026). The board drives it with a 1700 Hz PWM tone.
 
 Occupancy:
 
@@ -295,14 +295,14 @@ The board is an ESP32-S3 (QFN56, revision v0.2) with 16 MB flash and 8 MB embedd
 
 | Function | Pin | Note |
 |---|---|---|
-| BME680 I2C SDA / SCL | GPIO8 / GPIO9 | BME680 at address 0x76, chip id 0x61, variant 0 (diagnostic, 25 November 2026). 3.3 V supply. |
+| BME680 I2C SDA / SCL | GPIO9 / GPIO8 | BME680 at address 0x76, chip id 0x61, variant 0 (diagnostic, 25 November 2026). 3.3 V supply. Pins changed on 29 November 2026 to match the wiring (I2C scan). |
 | Dust Vo (through a 2:1 divider) | GPIO5 | ADC1 channel 4. |
 | Dust LED (sensor pin 3) | GPIO4 | Wired directly. LOW turns the LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW = true`. Push-pull output. |
 | Alarm LED | Onboard RGB LED (`LED_BUILTIN`, GPIO48 by default) | Lit white as commanded (20 November 2026). |
-| Buzzer module | GPIO7 | No buzzer connected. GPIO7 drives nothing. |
+| Buzzer module (HW-508) | GPIO13 | 1700 Hz PWM tone at alarm level 2. |
 
 Build options: `esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,CDCOnBoot=default`. ESP32 core 3.3.12, BSEC2 1.10.2610 (algorithm 2.6.1.0), BME68x 1.3.40408, arduino-cli 1.5.1. The sketch compiles for `CDCOnBoot=default` and `CDCOnBoot=cdc`. The sensor supply is 3.3 V (`ROOM_BME680_SUPPLY_MV 3300`). Check the supply again if the breakout changes. See the [ESP32-S3 port design](report/design_notes/superpowers/specs/2026-11-15-esp32-s3-port-design.md).
-The board runs firmware `49029f2` (branch `fix/dust-led-i2c-restart`) since 25 November 2026.
+The board runs the firmware in `src/firmware/` from 29 November 2026: the I2C pins SDA GPIO9 and SCL GPIO8, and the buzzer on GPIO13 with a 1700 Hz tone.
 
 | Item | Result on the board | Date |
 |---|---|---|
@@ -513,7 +513,7 @@ Firmware configuration commands remain future work.
 
 ## Decisions (15 November 2026)
 
-- Board: ESP32-S3 with an N8R2 module. Correction, 17 November 2026: esptool shows the connected board is an N16R8-type module (16 MB flash, 8 MB embedded PSRAM), not an N8R2. Pins: I2C SDA GPIO8, I2C SCL GPIO9, dust analog input GPIO4, dust LED drive GPIO5, alarm LED GPIO6, and buzzer module GPIO7. Correction, 20 November 2026: the dust pins were swapped to match the wiring: dust analog input GPIO5, dust LED drive GPIO4. Correction, 20 November 2026: the alarm LED is now the onboard RGB LED (GPIO48 by default), not GPIO6. Correction, 25 November 2026: the dust LED drive GPIO4 is wired directly to sensor pin 3, so LOW turns the LED on (measured). The firmware had assumed an NPN driver (HIGH on). `ROOM_DUST_LED_ACTIVE_LOW` in `src/firmware/bsec_board_config.h` now sets the polarity. It is `true` for the wiring in use.
+- Board: ESP32-S3 with an N8R2 module. Correction, 17 November 2026: esptool shows the connected board is an N16R8-type module (16 MB flash, 8 MB embedded PSRAM), not an N8R2. Pins: I2C SDA GPIO8, I2C SCL GPIO9, dust analog input GPIO4, dust LED drive GPIO5, alarm LED GPIO6, and buzzer module GPIO7. Correction, 20 November 2026: the dust pins were swapped to match the wiring: dust analog input GPIO5, dust LED drive GPIO4. Correction, 20 November 2026: the alarm LED is now the onboard RGB LED (GPIO48 by default), not GPIO6. Correction, 25 November 2026: the dust LED drive GPIO4 is wired directly to sensor pin 3, so LOW turns the LED on (measured). The firmware had assumed an NPN driver (HIGH on). `ROOM_DUST_LED_ACTIVE_LOW` in `src/firmware/bsec_board_config.h` now sets the polarity. It is `true` for the wiring in use. Correction, 29 November 2026: an I2C scan found the BME680 only with SDA on GPIO9 and SCL on GPIO8, so the firmware now uses those pins. The buzzer is an HW-508 module on GPIO13 with a 1700 Hz PWM tone.
 - Completion work builds on this branch. The dust sensor stays.
 - Primary dashboard viewer: a caregiver at a desk screen.
 - Notification: a local ESP32 buzzer and LED. The buzzer sounds for limit alerts only (patient limits and the air-quality and dust system limits). System faults light the LED and show on the dashboard without sound.

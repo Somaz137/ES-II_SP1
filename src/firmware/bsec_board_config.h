@@ -9,8 +9,10 @@
 
 // Board pins decided by the user on 15 November 2026.
 // Not yet checked against the physical board: see firmware/README.md.
-constexpr int ROOM_I2C_SDA_PIN = 8;
-constexpr int ROOM_I2C_SCL_PIN = 9;
+// I2C pins changed on 29 November 2026 to match the wiring: an I2C scan found
+// the BME680 (0x76) only with SDA on GPIO9 and SCL on GPIO8, also after a wire swap.
+constexpr int ROOM_I2C_SDA_PIN = 9;
+constexpr int ROOM_I2C_SCL_PIN = 8;
 // The dust pins were swapped to match the user's wiring on 20 November 2026.
 constexpr int ROOM_DUST_ADC_PIN = 5;    // ADC1 channel 4.
 constexpr int ROOM_DUST_LED_PIN = 4;    // Drives sensor pin 3 (LED); see below.
@@ -24,13 +26,14 @@ constexpr bool ROOM_DUST_LED_ACTIVE_LOW = true;
 // Not checked on the board: some ESP32-S3 DevKitC-1 v1.1 boards have the RGB LED on
 // GPIO38, and some clone boards need the "RGB" solder pad closed.
 constexpr int ROOM_ALARM_LED_PIN = LED_BUILTIN;
-// No buzzer is connected at present (20 November 2026), so GPIO7 drives nothing.
-constexpr int ROOM_BUZZER_PIN = 7;      // Signal input of the 3-pin buzzer module.
-
-// Buzzer module trigger level. UNVERIFIED: the module may be active high or
-// active low. Check it on the real part before relying on the alarm.
-// true: HIGH sounds. A wrong value inverts the buzzer, so it sounds at level 0.
-constexpr bool ROOM_BUZZER_ACTIVE_HIGH = true;
+// Buzzer: HW-508 module on GPIO13 (user, 29 November 2026). The module needs a
+// PWM tone, not a steady level. The LEDC peripheral makes a square wave at
+// ROOM_BUZZER_TONE_HZ with 50 % duty while the buzzer is on, and 0 % duty
+// (pin LOW) while it is off.
+constexpr int ROOM_BUZZER_PIN = 13;     // Signal input of the HW-508 module.
+constexpr uint32_t ROOM_BUZZER_TONE_HZ = 1700;
+constexpr uint8_t ROOM_BUZZER_PWM_BITS = 10;  // Duty resolution: 0 to 1023.
+constexpr uint32_t ROOM_BUZZER_ON_DUTY = 1u << (ROOM_BUZZER_PWM_BITS - 1);  // 50 %.
 
 constexpr unsigned long ROOM_SERIAL_BAUD = 115200;
 

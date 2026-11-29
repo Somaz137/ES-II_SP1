@@ -135,6 +135,7 @@ int roomAlarmLevel = 0;
 uint32_t roomLastCommandMs = 0;
 AlarmOutputs roomWrittenOutputs = {false, false};
 bool roomOutputsWritten = false;  // False until the first pin write.
+bool roomBuzzerReady = false;     // True after ledcAttach succeeds in setup().
 
 // The only place the alarm pins are written. Writes only when the outputs
 // change, and always on the first call.
@@ -146,8 +147,7 @@ void refreshAlarmOutputs() {
   if (roomOutputsWritten && outputs.led == roomWrittenOutputs.led &&
       outputs.buzzer == roomWrittenOutputs.buzzer) return;
   digitalWrite(ROOM_ALARM_LED_PIN, outputs.led ? HIGH : LOW);
-  digitalWrite(ROOM_BUZZER_PIN,
-               alarmDriveLevel(outputs.buzzer, ROOM_BUZZER_ACTIVE_HIGH) ? HIGH : LOW);
+  if (roomBuzzerReady) ledcWrite(ROOM_BUZZER_PIN, outputs.buzzer ? ROOM_BUZZER_ON_DUTY : 0);
   roomWrittenOutputs = outputs;
   roomOutputsWritten = true;
 }
@@ -315,7 +315,10 @@ void setup() {
   roomLastCommandMs = millis();
   // Alarm outputs off before anything slow runs.
   pinMode(ROOM_ALARM_LED_PIN, OUTPUT);
+  // The buzzer tone runs on LEDC. If the attach fails, the pin stays LOW (silent).
   pinMode(ROOM_BUZZER_PIN, OUTPUT);
+  digitalWrite(ROOM_BUZZER_PIN, LOW);
+  roomBuzzerReady = ledcAttach(ROOM_BUZZER_PIN, ROOM_BUZZER_TONE_HZ, ROOM_BUZZER_PWM_BITS);
   refreshAlarmOutputs();
   Serial.begin(ROOM_SERIAL_BAUD);
   // Tell the host the board restarted at level 0.

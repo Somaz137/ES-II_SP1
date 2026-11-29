@@ -184,7 +184,7 @@ def test_sensor_errors_without_readings_give_wiring_step():
     line = '{"type":"error","message":"bsec_initialization_failed"}'
     result = check(sensor_check.analyse(timed([line]), 100), "Readings arrive")
     assert result.verdict == "NOT SEEN"
-    assert result.next_step == ("Check the BME680 wiring (I2C SDA GPIO8, SCL GPIO9) "
+    assert result.next_step == ("Check the BME680 wiring (I2C SDA GPIO9, SCL GPIO8) "
                                 "and its power.")
 
 

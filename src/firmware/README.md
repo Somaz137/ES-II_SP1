@@ -35,19 +35,19 @@ The user decided these pins. They are not checked against the physical board. On
 
 | Function | GPIO | Constant | Note |
 |---|---|---|---|
-| BME680 SDA | GPIO8 | ROOM_I2C_SDA_PIN | |
-| BME680 SCL | GPIO9 | ROOM_I2C_SCL_PIN | |
+| BME680 SDA | GPIO9 | ROOM_I2C_SDA_PIN | Changed from GPIO8 on 29 November 2026 to match the wiring (I2C scan). |
+| BME680 SCL | GPIO8 | ROOM_I2C_SCL_PIN | Changed from GPIO9 on 29 November 2026 to match the wiring (I2C scan). |
 | Dust analog input (Vo through 2:1 divider) | GPIO5 | ROOM_DUST_ADC_PIN | ADC1 channel 4 |
 | Dust LED drive (sensor pin 3, wired directly) | GPIO4 | ROOM_DUST_LED_PIN | LOW turns the sensor LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW` sets the polarity: `true` for this direct wiring, `false` for the NPN driver of [the dust integration guide](../../report/design_notes/SHARP_DUST_INTEGRATION.md). Push-pull output; off is HIGH (3.3 V) |
 | Alarm LED (onboard RGB LED, `LED_BUILTIN`) | GPIO48 by default | ROOM_ALARM_LED_PIN | HIGH lights it white through the core's RGB LED support. Lit white and turned off as commanded on the bench (20 November 2026) |
-| Buzzer module signal (3-pin module) | GPIO7 | ROOM_BUZZER_PIN | No buzzer connected now (20 November 2026). Polarity: ROOM_BUZZER_ACTIVE_HIGH |
+| Buzzer module signal (HW-508) | GPIO13 | ROOM_BUZZER_PIN | Connected 29 November 2026. PWM tone at ROOM_BUZZER_TONE_HZ (1700 Hz), 50 % duty |
 
 Connect all grounds together. Use the breakout documentation to identify the BME680 power terminal.
 The dust circuit is in [SHARP_DUST_INTEGRATION.md](../../report/design_notes/SHARP_DUST_INTEGRATION.md).
 
 The alarm LED is `LED_BUILTIN` from the esp32 core's ESP32-S3 variant. In core 3.3.12, `digitalWrite` on this pin sends white at `RGB_BRIGHTNESS` (64) for HIGH and off for LOW to the addressable RGB LED on GPIO48. Some ESP32-S3 DevKitC-1 v1.1 boards have the RGB LED on GPIO38, and some clone boards need the "RGB" solder pad closed. On this board the default worked: on 20 November 2026 the LED lit white for `ALARM,1` and `ALARM,2` and turned off for `ALARM,0`.
 
-`ROOM_BUZZER_ACTIVE_HIGH` defaults to `true`: HIGH sounds the buzzer. The module's trigger level is not verified. Many 3-pin modules trigger on LOW. If the buzzer sounds right after power-on (level 0), the polarity is wrong: set the constant to `false` and rebuild.
+The HW-508 buzzer needs a tone, not a steady level (user, 29 November 2026). The firmware drives GPIO13 with the ESP32 LEDC PWM output: 1700 Hz at 50 % duty while the buzzer is on, 0 % duty (pin LOW) while it is off. If `ledcAttach` fails at start, the buzzer stays silent.
 
 ## Choosing CDC On Boot
 
@@ -89,24 +89,24 @@ Items marked partly done say what is still open. All other items are still to do
 Before wiring the board:
 
 1. Identify the exact ESP32-S3 board and get its pinout and schematic.
-2. Check that GPIO4, GPIO5, GPIO7, GPIO8 and GPIO9 are broken out and free on this board. Check that GPIO7 is not used by a button or other on-board part. The onboard RGB LED part is done (20 November 2026): it lights on the default pin without closing an "RGB" solder pad.
+2. Check that GPIO4, GPIO5, GPIO8, GPIO9 and GPIO13 are broken out and free on this board. Check that GPIO13 is not used by a button or other on-board part. The onboard RGB LED part is done (20 November 2026): it lights on the default pin without closing an "RGB" solder pad.
 3. Check that no wire goes to a strapping pin (GPIO0, GPIO3, GPIO45, GPIO46). Check that nothing pulls these pins at reset.
 4. Done on 17 November 2026: the laptop uses the CH343 USB-UART bridge (USB 1a86:55d3), Linux port `/dev/ttyACM0`, `CDCOnBoot=default`.
-5. No buzzer is connected now (20 November 2026). When one is connected, read the buzzer module's markings or documentation for its trigger level and supply voltage. Set `ROOM_BUZZER_ACTIVE_HIGH` to match. Check that the module's signal input is safe at 3.3 V.
-6. Check the BME680 breakout supply (3.3 V) and its I2C address pin (0x76 or 0x77). Partly done on 25 November 2026: the I2C scan found only 0x76, chip id 0x61, variant 0. The supply voltage under heater load is not measured.
+5. Buzzer: an HW-508 module on GPIO13, connected 29 November 2026. It needs a 1700 Hz PWM tone (user). Still open: check the module's supply voltage and that its signal input is safe at 3.3 V.
+6. Check the BME680 breakout supply (3.3 V) and its I2C address pin (0x76 or 0x77). Partly done on 25 November 2026: the I2C scan found only 0x76, chip id 0x61, variant 0. The supply voltage under heater load is not measured. 29 November 2026: the scan found 0x76 only with SDA on GPIO9 and SCL on GPIO8, so the pins changed. The link was not reliable the same day (reads passed, then failed a few minutes later). See the [29 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-29.md).
 7. Measure the dust divider with a meter. Check that the ADC pin never sees more than about 3.1 V.
 8. Dust disconnect: the host applies a floor rule (decided and implemented on the host on 20 November 2026). A dust voltage below `dust.disconnected_below_mv` (default 100 mV, sensor side), a 0 mV reading, or the board's `dust_input_at_zero` report all count as "no reading". After `sensor_error_timeout_s` (120 s) with no reading at or above the floor, the dust status is `not_connected` and the dust fault is on. Not yet checked on the bench: with the 2:1 divider wired and no sensor, confirm that the input reads below 100 mV (on 17 November, with nothing wired, the floating input read about 870 to 930 mV) and that a connected sensor reads above it. See after-flashing item 9 for the 20 November result.
 
 After flashing:
 
 1. Partly done on 17 November 2026: the first firmware line after reset was `{"type":"alarm","state":0}`. Still open: check that the LED and buzzer are off. Not done on 20 November 2026: the start-up line after a reset-button press (the window was missed). Not done on 25 November 2026: each upload reset the board before the tool opened the port, so the start-up lines were not captured.
-2. Partly done on 17 November 2026: `ALARM,0`, `ALARM,1`, `ALARM,2` and `ALARM,0` each got the matching reply in about 10 ms, and `ALARM,9` got none. Pass on 20 November 2026: `ALARM,0`, `ALARM,1` and `ALARM,2` replied in about 10 ms, `ALARM,9` got no reply, and the onboard RGB LED was off or white as commanded. Still open: the buzzer, and whether it needs a tone instead of a steady level.
+2. Partly done on 17 November 2026: `ALARM,0`, `ALARM,1`, `ALARM,2` and `ALARM,0` each got the matching reply in about 10 ms, and `ALARM,9` got none. Pass on 20 November 2026: `ALARM,0`, `ALARM,1` and `ALARM,2` replied in about 10 ms, `ALARM,9` got no reply, and the onboard RGB LED was off or white as commanded. 29 November 2026, with the HW-508 buzzer on GPIO13 and the 1700 Hz tone: `ALARM,2` and `ALARM,0` got the matching replies. Still open: a person must hear the tone at level 2 and silence at levels 0 and 1.
 3. Check BME680 readings every three seconds, their units and the address in use. Partly done on 20 November 2026: temperature, humidity and pressure came every 3.000 s with plausible values. Gas: SUSPECT. `gas_ohms` was 12917166.00 in every reading for about 15 minutes. Inference, not measured: by the BME68x formula this value is a raw gas ADC of 0 at range 0 with the valid bits still set, so the gas part may be faulty or not genuine. The IAQ values are then not meaningful. Still open then: the address in use and the 10-minute gas run.
    25 November 2026: before the flash, the old firmware gave no reading in 120 s (40 × `bsec_measurement_unavailable`, `sensor_code` -2). Readings PASS with `f1a9dee` and `49029f2` (58 readings in 180 s, mean interval 3.0 s, no sensor errors). Address 0x76 (diagnostic). Gas FAIL: 55 of 58 readings at 12917166.00 ohm with both firmware versions. A heater sweep without BSEC found the cause: the gas reading is real at 200 to 260 °C. It fails in most readings at 280 and 300 °C and in all readings at 320 °C (gas ADC 0), at every heater time tried. The Bosch configuration heats to about 320 °C (inference), so the Bosch index cannot work with this module as it is. The fix is an open decision: see the [BME680 gas heater decision record](../../report/design_notes/superpowers/specs/2026-11-25-bme680-gas-heater-decision.md).
 4. Check the dust LED pulse width (0.32 ms), the sampling point (0.28 ms) and the 10 ms period on an oscilloscope. Check the accepted and rejected sample counts.
 5. Done on 20 November 2026: opening the CH343 serial port does not reset the board.
 6. With native USB: check what happens to readings when the laptop stops reading the port.
-7. Link-lost fallback: stop `monitor.py`. Check that the LED blinks (1 s on, 1 s off) after about 30 s and that the buzzer keeps its last state. Start `monitor.py` again and check that its next command stops the blink. Partly done on 20 November 2026: the user saw the blink start after 30 s with no command and saw the next command stop it. Still open: the buzzer part (no buzzer connected).
+7. Link-lost fallback: stop `monitor.py`. Check that the LED blinks (1 s on, 1 s off) after about 30 s and that the buzzer keeps its last state. Start `monitor.py` again and check that its next command stops the blink. Partly done on 20 November 2026: the user saw the blink start after 30 s with no command and saw the next command stop it. Still open: the buzzer part (buzzer connected 29 November 2026, not checked in this test).
 8. Done on 20 November 2026 (moved here from the before-wiring list): `ALARM,1` lights the onboard RGB LED white and `ALARM,0` turns it off. No external alarm LED is connected, so there is no LED resistor to check.
 9. Dust readings. FAIL on 20 November 2026: every reading was `dust_input_at_zero` (GPIO5 reads 0 V). The code reads the right pin.
    Fixed on 25 November 2026, by polarity. A diagnostic showed that GPIO4 drives sensor pin 3 directly, so LOW turns the LED on. The firmware assumed an NPN driver and turned the LED off for every sample. With `ROOM_DUST_LED_ACTIVE_LOW = true` (`49029f2`): PASS, 60 of 60 dust records, 892.7 to 1135.0 mV sensor side (mean 1018.9 mV), 0 `dust_input_at_zero`. Still open: the GPIO4 voltage and current with a meter, and the LED timing (item 4).
@@ -130,7 +130,7 @@ The summary lines:
 
 Each summary line has one of four verdicts: PASS, FAIL, NOT SEEN (no data to judge) or INFO (no pass or fail). Before the summary, the tool prints `Lines received: N.` When no line came, it adds: "No lines came. Check that the cable is in the CH343 port and that the board runs."
 
-- `Readings arrive`: PASS when at least one valid BME680 reading came. It gives the count and the mean interval. With sensor errors and no readings, the next step is to check the BME680 wiring (I2C SDA GPIO8, SCL GPIO9) and its power.
+- `Readings arrive`: PASS when at least one valid BME680 reading came. It gives the count and the mean interval. With sensor errors and no readings, the next step is to check the BME680 wiring (I2C SDA GPIO9, SCL GPIO8) and its power.
 - `Gas resistance changes`: PASS when the valid readings have more than one `gas_ohms` value and none is the stuck value of 20 November (12917166.00). FAIL when the value is constant, or when any reading matches the stuck value (a raw gas ADC of 0 is not a real measurement). The text gives how many readings match. NOT SEEN with fewer than 2 valid readings.
 - `Dust input`: PASS when at least one dust record is at or above the `dust.disconnected_below_mv` floor. A FAIL gives the meter checks. Other dust errors are named with their counts. When there are only such errors, the next step is to reset the board and run again.
 - `Bosch accuracy` and `BSEC state messages`: information only. When the board asks for its saved calibration, the tool does not send it. Run the monitor to restore it.
@@ -153,13 +153,13 @@ The host sends `ALARM,0` (LED and buzzer off), `ALARM,1` (LED only) or `ALARM,2`
 - `setup()` prints `{"type":"alarm","state":0}` once after `Serial.begin`. With native USB this line can be lost if the laptop has not opened the port yet. The host repeats its command at every fault check.
 - `loop()` reads at most 64 bytes per pass with `pumpAlarmInput`. It never waits for input. It runs even when the BME680 failed to start.
 - Each valid command sets the outputs and prints one reply. Malformed lines get no reply.
-- The buzzer gets a steady level. There is no tone and no beep pattern.
+- The buzzer gets a steady 1700 Hz tone while it is on. There is no beep pattern.
 - Link-lost fallback: when no valid command arrives for 30 s (`ROOM_ALARM_LINK_TIMEOUT_MS`), the LED blinks, 1 s on and 1 s off (`ROOM_ALARM_BLINK_HALF_PERIOD_MS`). The buzzer keeps its last commanded state. The timer starts at boot, and only a valid `ALARM` command resets it; malformed lines do not. The next valid command ends the blink. The board prints no line for this. The host normally sends a command every 5 s (`fault_check_interval_s`). Implemented on 20 November 2026. On the bench the same day the user saw the blink start after 30 s and stop at the next command (after-flashing item 7).
 - `refreshAlarmOutputs()` is the only function that writes the LED and buzzer pins. `setup()`, each valid command and each `loop()` pass call it. It computes the outputs with `alarmOutputsAt` and writes the pins only when they change.
 
 ## Serial behavior
 
-The sketch uses 115200 baud and I2C SDA GPIO8/SCL GPIO9.
+The sketch uses 115200 baud and I2C SDA GPIO9/SCL GPIO8.
 It tries address 0x76 and then 0x77.
 BSEC controls acquisition timing through BSEC_SAMPLE_RATE_LP.
 The loop calls BSEC frequently without a three-second delay.

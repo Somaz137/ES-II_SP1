@@ -42,7 +42,7 @@ DUST_NEXT_STEP = ("Check with a meter: Vcc 5 V on sensor pins 6 and 1, ground on
                   "Vo on pin 5, and the divider midpoint to GPIO5.")
 DUST_SAMPLE_NEXT_STEP = ("The board could not sample the dust input. "
                          "Reset the board and run again.")
-WIRING_NEXT_STEP = "Check the BME680 wiring (I2C SDA GPIO8, SCL GPIO9) and its power."
+WIRING_NEXT_STEP = "Check the BME680 wiring (I2C SDA GPIO9, SCL GPIO8) and its power."
 SHARED_PORT_TEXT = ("Stop the monitor first: two programs on one port "
                     "each get only part of the lines.")
 NO_LINES_TEXT = "No lines came. Check that the cable is in the CH343 port and that the board runs."
