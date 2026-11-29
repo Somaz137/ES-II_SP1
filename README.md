@@ -10,8 +10,20 @@ This is a course project. It is not a medical device. The project supplies no pa
 
 The prototype covers one room, one ESP32-S3 board, one BME680, one Sharp dust sensor and one camera. The laptop does the main logic. The board reads the sensors, drives the local alarm and sends records.
 The name does not mean automatic control of fans, heaters or other equipment. The project defines no such control.
-Several rooms, extra sensor buses and hubs, and an NVIDIA Jetson Nano were discussed and are deferred. Do not add them without a decision.
-The target is an Ubuntu 22.04 laptop with Python 3.10.12. The repository is https://github.com/Somaz137/ES-II_SP1.
+The target edge device is the NVIDIA Jetson Orin Nano. It is the central computer. One ESP32-S3 board stays in each room.
+The team has no Jetson. The coursework runs on an Ubuntu 22.04 laptop with Python 3.10.12, the same OS as JetPack 6 on the Jetson. The laptop runs the same Linux software in its place.
+A Jetson test is a later step, not part of the course submission.
+At the move to the Jetson, the Sharp dust sensor is changed to a digital dust sensor (PMS5003 or SPS30, not chosen yet). The old `dust_mv` rows must not feed a baseline for the new sensor.
+The repository is https://github.com/Somaz137/ES-II_SP1.
+
+Portability rules for the move to the Jetson:
+
+1. Do not change `requirements.txt` without the owner's permission.
+2. Run the programs as `systemd` services.
+3. Use fixed device names. Boards: `/dev/serial/by-id/…`. Cameras: `/dev/v4l/by-id/…` or `/dev/v4l/by-path/…`. Do not use `/dev/ttyACM0` or `/dev/video0` in code.
+4. Keep the person detector behind one interface.
+5. No laptop-only paths or tools. Put all settings in `src/config/`.
+6. `cloudflared` has an ARM64 build for the Jetson.
 
 ## How it works
 

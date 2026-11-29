@@ -21,7 +21,7 @@ This record supersedes earlier pending-test statements in historical preparation
 **Project:** Idea 8, Room Environment Safety Monitor.  
 **Platform:** Ubuntu 22.04 laptop + ESP32 over USB serial.
 
-**Current prototype scope:** one room, one BME680 and one camera. Earlier multi-room expansion and Jetson migration proposals are deferred.
+**Current prototype scope:** one room, one BME680 and one camera. The target edge device is the NVIDIA Jetson Orin Nano (see the README). The coursework runs on Ubuntu 22.04, the same OS as JetPack 6, because the team has no Jetson. A Jetson test is a later step.
 
 This file owns current progress and decisions. The [manual reference](ROOM_ENVIRONMENT_SAFETY_CONTROL_MANUAL_REFERENCE.md) owns course facts and source citations. The [README](../README.md) is the short entry point; [requirements.txt](../requirements.txt) owns executable Python pins.
 
@@ -38,7 +38,7 @@ The user made these decisions on 15 November 2026. They are decided, not impleme
 - Notification channel: a local alarm on the ESP32, a buzzer and an LED. The buzzer sounds for limit alerts only (patient limits, and since the step below the air-quality and dust system limits). System faults light the LED and show on the dashboard without sound. Host side and sketch wiring implemented on 15 November. Not checked on hardware.
 - A dashboard "Silence alarm" button stops the buzzer for that alert. The LED stays on until the condition clears. The silence is logged. A new alert sounds again.
 - Buzzer part: a 3-pin buzzer module driven from one GPIO.
-- Raw readings will be kept for 7 days. Event history is kept regardless.
+- Raw readings will be kept for 7 days. Event history is kept regardless. Changed 29 November 2026: raw readings are kept for 30 days and events for 90 days.
 - The dashboard will be redesigned. The current page is a first draft.
 - Air quality is Bosch's BSEC index with a word band, labelled "Bosch estimate", and "calibrating" while Bosch's accuracy is 0 or 1. Dust is an estimated concentration with a word level and an automatic clean-air baseline, labelled "estimate". Their limits are system setup in `config/system.yaml` (off as shipped), with long hold times; their alerts sound the buzzer. The patient profile has a short label. This replaces the earlier rule that gas resistance and dust voltage are raw signals only; the raw values stay as system details. Implemented on 15 November; tests, simulator and compilation only. See the [design](../docs/superpowers/specs/2026-11-15-air-quality-dust-label-design.md).
 
