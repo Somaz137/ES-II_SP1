@@ -69,7 +69,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/communication_fault.py` | Communication timeout and acknowledgment (pure logic). | You change the communication alert. |
 | `src/sensor_fault.py` | Sensor-error timing and recovery (pure logic). | You change the BME680 alert. |
 | `src/gas_readiness.py` | Bosch status fields: warm-up, accuracy, index. | You change gas status labels. |
-| `src/air_quality.py` | Decides if the Bosch index is current or calibrating. Picks the word band. | You change the air-quality display rule. |
+| `src/air_quality.py` | The air quality index from the dust estimate (EPA table, category word). Decides if the Bosch index is current or calibrating. | You change the air-quality display rule. |
 | `src/dust.py` | Dust lines, the not-connected floor, dust status, clean-air baseline and estimate. | You change dust handling. |
 | `src/room_session.py` | Patient and system limits, sustained timers, occupancy gate, fault events, alarm level. | You change any alert rule. |
 | `src/room_store.py` | SQLite store and the patient profile file. | You change storage. |
@@ -86,7 +86,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
 | `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
 | `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s). | You change the fault timeouts. |
-| `src/config/system.yaml` | Air-quality and dust limits (off as shipped), word bands, dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
+| `src/config/system.yaml` | The dust limit (`no_limit` as shipped), the EPA index table (`dust_index.breakpoints`), dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
 | `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
 | `src/templates/` | Dashboard HTML: shared layout `room.html`, pages `overview`, `trends`, `events`, `limits`, `system`, the sign-in page and the online footer. | You change page markup. |
 | `src/static/` | `room.js` (page logic), `chart.js` (the project's own SVG line charts), `room.css`. | You change page behaviour or style. |
@@ -119,13 +119,13 @@ The [Python file guide](report/reference_files/PYTHON_FILE_GUIDE.md) describes e
 | BME680 through Bosch BSEC2 | `temp_c`, `humidity_pct`, `pressure_hpa`, `gas_ohms`, and `bsec`: `stabilization_status`, `run_in_status`, `iaq_accuracy` (0 to 3), `iaq` (Bosch index, 0 to 500) | About every 3 s. BSEC low-power mode sets the time. |
 | Sharp GP2Y1010AU0F | `sensor_mv`: the mean sensor-side voltage of the accepted samples (the firmware undoes the 2:1 divider), with `samples` and `rejected_samples`. Or a `dust_error` line. | Every 3 s. One LED pulse every 10 ms. |
 
-The host stores temperature, humidity, pressure, gas resistance, the Bosch index (only while it is current), the dust voltage and the dust estimate.
+The host stores temperature, humidity, pressure, gas resistance, the dust voltage and the dust estimate. The air quality index is not stored. The page works it out from the dust series.
 The dust estimate is `max(0, sensor_mv - baseline_mv) * 1000 / 5000` µg/m³. The baseline is the lowest one-minute mean of the fresh voltage in the last 24 hours. Only minutes with at least 5 readings count, so one low reading cannot set the baseline. The estimate appears only after 10 minutes of unbroken fresh dust records. A gap between dust records longer than `baseline_gap_s` (60 s) starts the baseline again. A shorter gap, such as one lost record, does not.
 Raw gas resistance is not a calibrated concentration. The dust estimate is not PM2.5.
 
 The host accepts a BME680 reading only when `temp_c`, `humidity_pct`, `pressure_hpa` and `gas_ohms` are all finite numbers. It rejects missing values, numeric text, Boolean values and nonfinite numbers. This check proves the record structure. It does not prove patient safety or measurement accuracy.
 The firmware sends each new BSEC measurement once. A failure gives an error line. The firmware never repeats an old measurement. The BSEC wrapper converts pressure to hPa before its callback, and the sketch uses that value without a second division. Check this again if the wrapper changes. The firmware sets no custom temperature compensation.
-The dust estimate uses Sharp's typical sensitivity, 0.5 V per 0.1 mg/m³. The word levels (clean, raised, very high) are project display defaults. They are not official categories or health standards. Dust lines count as communication but do not replace BME680 readings.
+The dust estimate uses Sharp's typical sensitivity, 0.5 V per 0.1 mg/m³. The words of the Dust and Air quality tiles are the EPA category names from the index table in `src/config/system.yaml`. They are not project health advice. Dust lines count as communication but do not replace BME680 readings.
 
 Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and the code):
 
@@ -162,7 +162,6 @@ Only limit alerts sound the buzzer. Communication, BME680 and dust faults light 
 | Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | The next dust reading at or above the floor. | Level 1 (LED). |
 | Patient profile | The profile file is invalid. Monitoring continues on the last valid profile. | A valid file. | None. Dashboard and event only. |
 | Patient limit (temperature, humidity) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | One in-range reading, or the value crosses to the other limit. A stale reading, a gap over 10 s, unknown occupancy or a changed profile also ends the alert and restarts the timer. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
-| System limit: air quality (Bosch index) | The index stays above `air_quality.upper_limit` for `hold_s`. The index must be current (accuracy 2 or 3) and the room occupied. Off as shipped (no value set). | As for patient limits. "Calibrating" also ends it. | Level 2. Level 1 after silence. |
 | System limit: dust estimate | The estimate stays above `dust.upper_limit` for `hold_s`. The baseline must exist and the room must be occupied. Off as shipped. | As for patient limits. A missing baseline also ends it. | Level 2. Level 1 after silence. |
 
 Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
@@ -227,7 +226,7 @@ Communication details:
 
 Other states on the dashboard:
 
-- **Calibrating** (air quality): Bosch accuracy is 0 or 1. The page shows no index value. The air-quality check pauses.
+- **Calibrating** (Bosch index, System page): Bosch accuracy is 0 or 1. The page shows no Bosch value.
 - **Establishing baseline** (dust): fewer than 10 minutes of unbroken fresh dust records. The page shows no estimate. The dust check pauses. A dust fault, a gap over 60 s (`baseline_gap_s`) or a monitor restart starts the baseline again.
 - **Limit monitoring off or paused**: no profile, no limits, a reading that is not current, or occupancy that is not confirmed (no person seen, unknown, or set to not occupied by hand). The page says which.
 
@@ -237,7 +236,7 @@ Bosch status labels (`gas_readiness.py`):
 - `iaq_accuracy` gives the calibration labels `stabilizing`, `calibration_required`, `calibrating` and `calibrated`. They describe the Bosch report. They do not certify accuracy.
 - Missing or invalid status gives "unknown". A complete reading stays usable when its gas status is unknown. Firmware that sends no BSEC status gives "unknown" too.
 - Gas status is unavailable when communication times out or the latest input has measurement errors.
-- Bosch describes accuracy 0 as run-in ongoing and 1 as low accuracy. The word bands are the commonly cited Bosch bands. No Bosch document on this machine lists them, so they are not checked.
+- Bosch describes accuracy 0 as run-in ongoing and 1 as low accuracy. The Bosch index shows on the System page only. It has no word band.
 - Bosch's datasheet (revision 1.9) lists 1 Hz continuous mode for short tests only. Low-power mode updates every 3 s. The user chose low-power mode. See the [BSEC status design](report/design_notes/superpowers/specs/2026-11-08-bsec-status-design.md).
 
 ## Set up the laptop
@@ -334,7 +333,7 @@ Read the [25 November verification record](report/reference_files/LINUX_VERIFICA
 
 ## BME680 gas: decision
 
-Decision (user, 28 November 2026): the gas element of this BME680 is faulty and software cannot fix it. No new module and no BME280 is available. The monitor detects the fault and shows the air quality index as "Not available: gas sensor fault" (commit `f1d34d5`). The dust bands are clean, raised and very high.
+Decision (user, 28 November 2026): the gas element of this BME680 is faulty and software cannot fix it. No new module and no BME280 is available. The monitor detects the fault and shows the air quality index as "Not available: gas sensor fault" (commit `f1d34d5`). Since 29 November 2026 the Air quality tile shows an index from the dust sensor, and the Bosch index is on the System page.
 
 Heater tests on 28 November 2026 (bench logs `gasdiag.log` and `gassweep.log`, outside the repository): in forced mode at 320 °C the gas reading is real only while `heat_stab` is 0 (heater time 150 ms). From 200 ms, with `heat_stab` 1, it reads 12917166 Ω (raw ADC 0, range 0). The chip ID, the calibration data and the register readbacks are correct. Conclusion: a fault in the gas element of this chip.
 
@@ -403,7 +402,7 @@ python src/dashboard.py --online
 
 ## Dashboard
 
-The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 5 s. It shows the last monitor update, readings, occupancy, trends for 24 hours, 7 days and 30 days, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are averages with minimum and maximum (1 minute, 10 minutes or 1 hour). Pressure, gas resistance and dust voltage are charted as system details and have no limit. Pressure is shown on the System page, not on the Overview. Air quality and the dust estimate are shown with a word and an "estimate" label, and charted while current. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
+The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 5 s. It shows the last monitor update, readings, occupancy, trends for 24 hours, 7 days and 30 days, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are averages with minimum and maximum (1 minute, 10 minutes or 1 hour). Pressure, gas resistance and dust voltage are charted as system details and have no limit. Pressure is shown on the System page, not on the Overview. Air quality (an index from the dust sensor) and the dust estimate are shown with a word and an "estimate" label. The Trends page has a chart for each. Pressure and the Bosch index are on the System page. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
 
 ## Sharp dust sensor
 
@@ -465,12 +464,13 @@ Raw gas resistance is not a calibrated pollution concentration or air-quality in
 
 Decision of 15 November 2026. It replaces the earlier rule that gas resistance and dust voltage are raw signals only. Raw gas resistance and dust voltage stay stored and shown as system details.
 
-- Air quality is Bosch's BSEC index (0 to 500), labelled "Bosch estimate", with a word band. It shows as calibrating, with no value, while Bosch's accuracy is 0 or 1.
+- The Air quality tile shows an index (a whole number) and an EPA category word, worked out from the dust estimate. It carries the note "from dust sensor". It follows the dust state: it shows "establishing baseline", with no value, until the baseline exists. The index table is the US EPA PM2.5 table in `src/config/system.yaml` (`dust_index.breakpoints`, with its source and date). The dust value is cut to 1 decimal and the index uses the EPA equation. Above 325.4 µg/m³ the top slope goes on. The Dust tile uses the same table for its word, so the two tiles never disagree. The Sharp sensor is not a true PM2.5 sensor, so the index is a rough estimate.
+- The Bosch index (0 to 500, accuracy 0 to 3) is on the System page, with "Not available: gas sensor fault" while the gas fault lasts. It has no tile, no chart and no alert.
 - Dust is an estimated concentration in µg/m³ with a word level, labelled "estimate". It shows "establishing baseline", with no value, until the baseline exists.
 - `dust.disconnected_below_mv` (default 100 mV) is a required key in `src/config/system.yaml`. A dust voltage below it, a 0 mV reading, or the board's `dust_input_at_zero` report all count as "no reading". After 120 s (the sensor timeout) with no reading at or above it, the page says not connected.
-- Their limits are system setup in `src/config/system.yaml`, not dashboard controls. Each has an upper limit and a hold time. The shipped file writes `no_limit` for both (`upper_limit` and `hold_s`). `null` is refused. The project supplies no values. The word bands and levels there are display defaults, not health standards. The Bosch bands and the Sharp sensitivity are not checked against a datasheet on this machine.
-- Their alerts follow the patient-limit rule (sustained, occupied, current reading), sound the buzzer and can be silenced. A calibrating index or a missing baseline pauses that check, with a stated reason.
-- `monitor.py --demo` uses demonstration limits (air quality 150 for 30 s, dust 100 µg/m³ for 30 s) so the simulator shows both alerts. They are not recommendations.
+- The dust limit is system setup in `src/config/system.yaml`, not dashboard controls. It has an upper limit and a hold time. The shipped file writes `no_limit` for both (`upper_limit` and `hold_s`). `null` is refused. The project supplies no values. The Sharp sensitivity is not checked against a datasheet on this machine.
+- The dust alert is the only air quality alert. It follows the patient-limit rule (sustained, occupied, current reading), sounds the buzzer and can be silenced. A missing baseline pauses that check, with a stated reason. The Trends page has two charts: Air quality (index, worked out from the stored dust series when the page asks, nothing extra is stored) and Dust (µg/m³).
+- `monitor.py --demo` uses a demonstration dust limit (100 µg/m³ for 30 s) so the simulator shows the alert. They are not recommendations.
 - The patient profile has an optional short label, for example "Bed 3", set in the limits form. It has at most 40 characters and no line breaks. No patient name is stored.
 - Only temperature and humidity can have patient limits. Pressure, gas resistance and dust voltage cannot. Pressure depends on the height of the place and on the weather, so no value is "correct". Each enabled measurement has a lower and upper limit. One sustained duration applies to all, and no value is selected for real use.
 - Alert text states the measurement, direction, configured limit, value and duration. A breach that has not yet lasted the sustained duration shows as pending. An alert that stops for another reason logs that reason: changed limits, unknown occupancy or readings that are no longer current.
@@ -495,10 +495,10 @@ Firmware configuration commands remain future work.
 
 ## Known limitations
 
-- BME680 gas element fault (bench tests 27 and 28 November 2026). On this module the gas element reads open-circuit when the heater is at temperature. `gas_ohms` is then 12917166 Ω (the raw gas ADC is 0). The monitor marks the Bosch index as unavailable after 3 fresh readings within ±2 Ω of that value. The dashboard shows "Not available: gas sensor fault", the air quality limit check is paused, and the System page shows the gas sensor as faulty. The fault clears only after 20 fresh readings in a row outside that window. A reading inside the window during that run restarts the count. Temperature, humidity and pressure are valid. The constants are in `air_quality.py`.
-- Dust bands: clean up to 50 µg/m³, raised up to 150, very high above. The Sharp sensor is not a true PM2.5 sensor. Treat the value as a rough dust estimate.
+- BME680 gas element fault (bench tests 27 and 28 November 2026). On this module the gas element reads open-circuit when the heater is at temperature. `gas_ohms` is then 12917166 Ω (the raw gas ADC is 0). The monitor marks the Bosch index as unavailable after 3 fresh readings within ±2 Ω of that value. The dashboard shows "Not available: gas sensor fault", the Bosch index on the System page shows the fault, and the System page shows the gas sensor as faulty. The fault clears only after 20 fresh readings in a row outside that window. A reading inside the window during that run restarts the count. Temperature, humidity and pressure are valid. The constants are in `air_quality.py`.
+- Dust and index words follow the EPA table (Good up to 9.0 µg/m³, then Moderate, Unhealthy for Sensitive Groups, Unhealthy, Very unhealthy, Hazardous). The Sharp sensor is not a true PM2.5 sensor. Treat the value as a rough dust estimate.
 - The BME680 gas element of this module is faulty (confirmed 28 November 2026). The Bosch index is therefore not usable with this module. See [BME680 gas: decision](#bme680-gas-decision).
-- The Bosch index reaches accuracy 3, but it has no meaning while the gas reading is stuck. The monitor now detects the stuck value (see the gas element fault above) and shows the index as "Not available: gas sensor fault". The gas sensor decision is made: the fault stays and the index stays unavailable (28 November 2026). `src/tools/sensor_check.py` still reports the stuck gas.
+- The Bosch index reaches accuracy 3, but it has no meaning while the gas reading is stuck. The monitor now detects the stuck value (see the gas element fault above) and shows the Bosch index on the System page as "Not available: gas sensor fault". The gas sensor decision is made: the fault stays and the index stays unavailable (28 November 2026). `src/tools/sensor_check.py` still reports the stuck gas.
 - Open issue: the BME680 loses contact on the I2C bus when the wires or module are touched. On 25 November 2026 it dropped off the bus twice (the firmware restart recovered it once). On 27 November the sensor gave no ACK on two boards, and reseating the jumper wires fixed it (user). On 28 November readings paused for up to 11 s when the module was touched. In the long run on 28 November the sensor was off the bus from 18:08:05 to 18:16:44 (8 min 39 s). Inference: a poor contact. The next step is soldering or fixing the wires (a person).
 - A patient fully under a blanket is not detected automatically. YOLOX missed a person under a blanket in every frame on 27 November 2026 (0/12 twice) and found 4/12 on 20 November. The user accepted this limitation on 27 November 2026 and chose no hardware change. The caregiver sets "Occupied" by hand. That setting starts the camera hold. A missed patient gives "No person seen", and limit alerts then pause. YOLOX found a seated person in 9/12 frames.
 - The detector cannot tell the patient from a visitor. Any person in view counts.
@@ -509,7 +509,7 @@ Firmware configuration commands remain future work.
 - When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. After 30 s without a valid command the board blinks the LED and keeps the buzzer in its last state. The blink was seen on the bench on 20 November 2026. The buzzer part is not checked.
 - With the direct dust LED wiring, GPIO4 is not yet an output during reset and boot, before `beginDust()` runs. The GPIO4 voltage and current are not measured.
 - The dust estimate uses a typical sensitivity and an automatic baseline. It is not PM2.5, an official index or a calibrated concentration. It is not checked against a reference instrument.
-- The air-quality index is Bosch's estimate. It is not a gas concentration and is not checked against a reference.
+- The air quality index comes from the dust estimate with the EPA PM2.5 table. The dust sensor is not a true PM2.5 sensor, and the estimate is not checked against a reference.
 - The monitor does not lock the serial port. Two programs on one port each get only part of the lines. `src/tools/sensor_check.py` refuses to run when another program holds the port.
 
 ## Decisions (15 November 2026)
@@ -517,12 +517,12 @@ Firmware configuration commands remain future work.
 - Board: ESP32-S3 with an N8R2 module. Correction, 17 November 2026: esptool shows the connected board is an N16R8-type module (16 MB flash, 8 MB embedded PSRAM), not an N8R2. Pins: I2C SDA GPIO8, I2C SCL GPIO9, dust analog input GPIO4, dust LED drive GPIO5, alarm LED GPIO6, and buzzer module GPIO7. Correction, 20 November 2026: the dust pins were swapped to match the wiring: dust analog input GPIO5, dust LED drive GPIO4. Correction, 20 November 2026: the alarm LED is now the onboard RGB LED (GPIO48 by default), not GPIO6. Correction, 25 November 2026: the dust LED drive GPIO4 is wired directly to sensor pin 3, so LOW turns the LED on (measured). The firmware had assumed an NPN driver (HIGH on). `ROOM_DUST_LED_ACTIVE_LOW` in `src/firmware/bsec_board_config.h` now sets the polarity. It is `true` for the wiring in use. Correction, 29 November 2026: an I2C scan found the BME680 only with SDA on GPIO9 and SCL on GPIO8, so the firmware now uses those pins. The buzzer is an HW-508 module on GPIO13 with a 1700 Hz PWM tone.
 - Completion work builds on this branch. The dust sensor stays.
 - Primary dashboard viewer: a caregiver at a desk screen.
-- Notification: a local ESP32 buzzer and LED. The buzzer sounds for limit alerts only (patient limits and the air-quality and dust system limits). System faults light the LED and show on the dashboard without sound.
+- Notification: a local ESP32 buzzer and LED. The buzzer sounds for limit alerts only (patient limits and the dust system limit). System faults light the LED and show on the dashboard without sound.
 - A dashboard "Silence alarm" button stops the buzzer for that alert. The LED stays on until the condition clears. The silence is logged. A new alert sounds again.
 - Buzzer part: a 3-pin buzzer module driven from one GPIO (GPIO7 on the ESP32-S3). Correction, 20 November 2026: no external alarm LED and no buzzer are connected. The alarm LED is the onboard RGB LED. GPIO7 drives nothing for now.
 - Raw readings are kept for 30 days and events for 90 days (changed 29 November 2026; before, 7 days and no limit).
 - The dashboard is redesigned as five pages (Overview, Trends, Events, Patient limits, System).
-- Air quality is shown as Bosch's index and dust as an estimated concentration, both with words. Their limits are system setup. The profile has a short label. Implemented on 15 November. This replaces the earlier raw-signals-only rule.
+- Air quality was shown as Bosch's index and dust as an estimated concentration, both with words (since 29 November 2026 the Air quality tile is an index from the dust sensor). The dust limit is system setup. The profile has a short label. Implemented on 15 November. This replaces the earlier raw-signals-only rule.
 
 Later decisions are in the dated designs under `report/design_notes/superpowers/specs/`: dust disconnect and alarm link (20 November), BSEC state on the laptop (20 November), occupancy detector and override (20 and 23 November, implemented and merged to `main` 27 November), sensor check (25 November) and the BME680 gas heater (25 November, decided 28 November: see [BME680 gas: decision](#bme680-gas-decision)).
 
@@ -564,7 +564,7 @@ Too much (remove from the submission or move to the report):
 7. Agree on real patient limits for any demonstration.
 8. Check the local alarm buzzer when one is connected: GPIO7 free, buzzer polarity, and whether it needs a tone.
 9. Check the five-page dashboard with the real board and sensors over a longer run.
-10. Check the Bosch word bands and the Sharp sensitivity against the datasheets.
+10. Check the Sharp sensitivity against the datasheets.
 11. Done 20 November 2026: online access with a signed-in control request through a real tunnel. Save limits, silence alarm and acknowledge were refused without sign-in (HTTP 403) and accepted after sign-in (HTTP 303).
 12. Demonstrate the complete system with actual hardware.
 13. Small follow-up in a code comment (dated text, no behaviour change): `src/firmware/bsec_board_config.h` line 10 still says "Not yet checked against the physical board". No check against the board is recorded. (The `GAS_NEXT_STEP` text in `src/tools/sensor_check.py` was changed on 28 November 2026.)

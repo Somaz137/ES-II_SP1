@@ -63,7 +63,7 @@
     <p class="help">These limits are set in the system settings file, not here.</p>
     {% for key, (name, unit) in system_metrics.items() %}
     <div class="srow">
-      <p>{{ "Air quality (Bosch estimate)" if key == "air_quality" else "Dust (estimate)" }}<span class="s" id="{{ key }}-system-limit">not known until the monitor reports</span></p>
+      <p>Dust (estimate)<span class="s" id="{{ key }}-system-limit">not known until the monitor reports</span></p>
       <span class="chip" data-tone="none">Read only</span>
     </div>
     {% endfor %}

@@ -19,6 +19,7 @@ from online_auth import (SECRET_FILE, LoginLimiter, check_password, new_csrf_tok
 
 from room_store import (DEFAULT_DB, DEMO_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
                         RoomStore, validate_label)
+from air_quality import index_buckets
 from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, load_online_settings
 
 
@@ -26,6 +27,8 @@ from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, load_online_setting
 PAGES = [("index", "/", "Overview"), ("trends", "/trends", "Trends"), ("events", "/events", "Events"),
          ("limits", "/limits", "Patient limits"), ("system", "/system", "System")]
 PAGE_PATHS = {path for _, path, _ in PAGES}
+# System estimates that have an alert. The air quality index has none; it follows the dust value.
+ALERTING_SYSTEM = ("dust_ugm3",)
 # Trend window name: (span in seconds, bucket size in seconds). Readings are kept 30 days.
 TREND_WINDOWS = {"24h": (86400, 60), "7d": (7 * 86400, 600), "30d": (30 * 86400, 3600)}
 TUNNEL_OFF = {"state": "off", "url": None, "reason": None, "attempt": None, "attempts": None, "retry_in_s": None}
@@ -341,7 +344,7 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
     def render_page(endpoint, **context):
         profile, profile_error = load_profile()
         return render_template(("overview" if endpoint == "index" else endpoint) + ".html", page=endpoint, pages=PAGES, demo=demo,
-                               charts=SERIES, metrics=METRICS, system_metrics=SYSTEM_METRICS,
+                               charts=SERIES, metrics=METRICS, system_metrics={key: SYSTEM_METRICS[key] for key in ALERTING_SYSTEM},
                                profile=profile, profile_error=profile_error,
                                label=(profile or {}).get("label", ""), **context)
 
@@ -417,6 +420,10 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         if span is None:
             abort(400)
         series = store.trends(now, span_s=span, bucket_s=bucket)
+        # The index is not stored. It is worked out from the dust series, with the table the
+        # monitor published, so the chart and the tile use one rule.
+        table = ((status or {}).get("air_quality") or {}).get("breakpoints")
+        series["air_quality"] = index_buckets(series["dust_ugm3"], table) if table else []
         trends = {key: {"name": name, "unit": unit, "limit_checked": limit_checked(key),
                         "estimate": key in SYSTEM_METRICS, "buckets": series[key]}
                   for key, (name, unit) in SERIES.items()}

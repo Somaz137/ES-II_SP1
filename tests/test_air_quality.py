@@ -65,14 +65,6 @@ def test_state_follows_bosch_accuracy_and_reading_freshness():
     assert air_quality_state(80, 3, False) == "unavailable"
 
 
-def test_band_takes_the_first_entry_the_value_does_not_exceed():
-    from air_quality import band_word
-
-    bands = [{"up_to": 50, "word": "a"}, {"up_to": 100, "word": "b"}, {"word": "c"}]
-    assert [band_word(v, bands) for v in (0, 50, 50.01, 100, 101, 500)] == ["a", "a", "b", "b", "c", "c"]
-    assert band_word(None, bands) is None
-
-
 # System settings file.
 
 def test_project_system_file_matches_defaults_and_leaves_limits_off():
@@ -80,8 +72,7 @@ def test_project_system_file_matches_defaults_and_leaves_limits_off():
 
     loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
     assert loaded == SYSTEM_DEFAULTS
-    for key in ("air_quality", "dust"):
-        assert loaded[key]["upper_limit"] == "no_limit" and loaded[key]["hold_s"] == "no_limit"
+    assert loaded["dust"]["upper_limit"] == "no_limit" and loaded["dust"]["hold_s"] == "no_limit"
     assert loaded["dust"]["sensitivity_mv_per_mg_m3"] == 5000
 
 
@@ -89,7 +80,6 @@ def test_demo_settings_are_valid_and_set_demonstration_limits():
     from settings import DEMO_SYSTEM_SETTINGS, validate_system_settings
 
     validate_system_settings(DEMO_SYSTEM_SETTINGS)
-    assert DEMO_SYSTEM_SETTINGS["air_quality"]["upper_limit"] == 150
     assert DEMO_SYSTEM_SETTINGS["dust"]["upper_limit"] == 100
 
 
@@ -108,9 +98,10 @@ def changed(path, value):
 
 
 @pytest.mark.parametrize("path, value", [
-    (("air_quality", "upper_limit"), 150),  # a limit without a hold time
+    (("dust", "upper_limit"), 150),  # a limit without a hold time
     (("dust", "hold_s"), 60),  # a hold time without a limit
-    (("air_quality",), KeyError),
+    (("dust_index",), KeyError),
+    (("air_quality",), {"upper_limit": "no_limit"}),  # the Bosch entry is gone
     (("dust", "sensitivity_mv_per_mg_m3"), 0),
     (("dust", "sensitivity_mv_per_mg_m3"), True),
     (("dust", "baseline_min_s"), 90000),  # longer than the window
@@ -118,11 +109,17 @@ def changed(path, value):
     (("dust", "baseline_gap_s"), True),
     (("dust", "baseline_gap_s"), 90000),  # longer than the window
     (("dust", "baseline_window_s"), 8 * 86400),  # beyond the 7-day bound
-    (("air_quality", "bands"), []),
-    (("air_quality", "bands"), [{"up_to": 100, "word": "a"}, {"up_to": 50, "word": "b"}, {"word": "c"}]),
-    (("air_quality", "bands"), [{"up_to": 50, "word": "a"}]),  # last entry must be open
-    (("dust", "levels"), [{"up_to": 50, "word": ""}, {"word": "b"}]),
-    (("dust", "levels"), [{"up_to": float("nan"), "word": "a"}, {"word": "b"}]),
+    (("dust_index", "breakpoints"), []),
+    (("dust_index", "breakpoints"), [{"c_low": 0, "c_high": 9, "i_low": 0, "i_high": 50, "word": "a"}]),  # one row
+    (("dust_index", "breakpoints"), [  # rows out of order
+        {"c_low": 10, "c_high": 20, "i_low": 51, "i_high": 100, "word": "b"},
+        {"c_low": 0, "c_high": 9, "i_low": 0, "i_high": 50, "word": "a"}]),
+    (("dust_index", "breakpoints"), [  # empty word
+        {"c_low": 0, "c_high": 9, "i_low": 0, "i_high": 50, "word": ""},
+        {"c_low": 10, "c_high": 20, "i_low": 51, "i_high": 100, "word": "b"}]),
+    (("dust_index", "breakpoints"), [  # low not below high
+        {"c_low": 9, "c_high": 9, "i_low": 0, "i_high": 50, "word": "a"},
+        {"c_low": 10, "c_high": 20, "i_low": 51, "i_high": 100, "word": "b"}]),
     (("dust", "unknown_key"), 1),
 ])
 def test_invalid_system_settings_are_rejected(path, value):
@@ -132,12 +129,12 @@ def test_invalid_system_settings_are_rejected(path, value):
         validate_system_settings(changed(path, value))
 
 
-@pytest.mark.parametrize("limit, hold", [(0, 60), (-1, 60), (150, 0), (501, 60), (float("inf"), 60), ("150", 60)])
-def test_invalid_air_quality_limit_pairs_are_rejected(limit, hold):
+@pytest.mark.parametrize("limit, hold", [(0, 60), (-1, 60), (150, 0), (float("inf"), 60), ("150", 60)])
+def test_invalid_dust_limit_pairs_are_rejected(limit, hold):
     from settings import validate_system_settings
 
-    data = changed(("air_quality", "upper_limit"), limit)
-    data["air_quality"]["hold_s"] = hold
+    data = changed(("dust", "upper_limit"), limit)
+    data["dust"]["hold_s"] = hold
     with pytest.raises(ValueError):
         validate_system_settings(data)
 
@@ -150,7 +147,7 @@ def test_a_complete_limit_pair_is_accepted(tmp_path):
     path = tmp_path / "system.yaml"
     path.write_text(text, encoding="utf-8")
     loaded = load_system_settings(path)
-    assert loaded["air_quality"]["upper_limit"] == 150 and loaded["air_quality"]["hold_s"] == 1800
+    assert loaded["dust"]["upper_limit"] == 150 and loaded["dust"]["hold_s"] == 1800
 
 
 def test_invalid_yaml_is_a_value_error(tmp_path):
@@ -180,3 +177,80 @@ def test_baseline_gap_default_is_60_seconds_and_loads_from_the_shipped_file():
 
     assert SYSTEM_DEFAULTS["dust"]["baseline_gap_s"] == 60
     assert load_system_settings(ROOT / "src" / "config" / "system.yaml")["dust"]["baseline_gap_s"] == 60
+
+
+def test_system_yaml_without_air_quality_entry_loads():
+    from settings import load_system_settings
+
+    loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
+    assert set(loaded) == {"dust", "dust_index"}
+    assert "levels" not in loaded["dust"]
+
+
+# The EPA table and equation: see the comment above dust_index in src/config/system.yaml.
+
+EPA_ROWS = [(0.0, 9.0, 0, 50, "Good"), (9.1, 35.4, 51, 100, "Moderate"),
+            (35.5, 55.4, 101, 150, "Unhealthy for Sensitive Groups"), (55.5, 125.4, 151, 200, "Unhealthy"),
+            (125.5, 225.4, 201, 300, "Very unhealthy"), (225.5, 325.4, 301, 500, "Hazardous")]
+
+
+def table():
+    from settings import load_system_settings
+
+    return load_system_settings(ROOT / "src" / "config" / "system.yaml")["dust_index"]["breakpoints"]
+
+
+def test_dust_index_matches_epa_rows():
+    from air_quality import dust_index, index_word
+
+    breakpoints = table()
+    assert [(r["c_low"], r["c_high"], r["i_low"], r["i_high"], r["word"]) for r in breakpoints] == EPA_ROWS
+    for c_low, c_high, i_low, i_high, word in EPA_ROWS:
+        assert dust_index(c_low, breakpoints) == i_low
+        assert dust_index(c_high, breakpoints) == i_high
+        assert index_word(i_low, breakpoints) == word and index_word(i_high, breakpoints) == word
+    # Midpoint by the EPA equation: (100 - 51) / (35.4 - 9.1) * (22.2 - 9.1) + 51 = 75.40 -> 75
+    assert dust_index(22.2, breakpoints) == 75
+
+
+def test_dust_index_truncates_like_epa():
+    from air_quality import dust_index
+
+    breakpoints = table()
+    # 35.49 is cut to 35.4 (index 100), not rounded to 35.5 (index 101).
+    assert dust_index(35.49, breakpoints) == 100 and dust_index(35.5, breakpoints) == 101
+    assert dust_index(9.09, breakpoints) == 50 and dust_index(9.1, breakpoints) == 51
+    assert dust_index(0.04, breakpoints) == 0
+    assert dust_index(-3, breakpoints) == 0  # the estimate never goes below 0; guard anyway
+
+
+def test_dust_index_above_325_4_continues_top_slope():
+    from air_quality import dust_index
+
+    breakpoints = table()
+    # The same slope as 301 to 500 (199 / 99.9 per µg/m³) goes on above the table.
+    assert dust_index(425.3, breakpoints) == 699
+    assert dust_index(325.4, breakpoints) == 500 and dust_index(325.5, breakpoints) == 500
+    assert dust_index(600, breakpoints) > 1000
+
+
+def test_dust_index_none_without_estimate():
+    from air_quality import dust_index, index_word
+
+    breakpoints = table()
+    for value in (None, float("nan"), float("inf"), True, "5"):
+        assert dust_index(value, breakpoints) is None
+    assert dust_index(5, []) is None and index_word(None, breakpoints) is None
+
+
+def test_index_words_above_the_table_use_the_top_word():
+    from air_quality import index_word
+
+    assert index_word(650, table()) == "Hazardous"
+
+
+def test_index_buckets_are_worked_out_from_the_dust_buckets():
+    from air_quality import index_buckets
+
+    buckets = [{"at": 60, "avg": 22.2, "min": 9.1, "max": 35.4}]
+    assert index_buckets(buckets, table()) == [{"at": 60, "avg": 75, "min": 51, "max": 100}]

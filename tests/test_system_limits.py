@@ -24,10 +24,8 @@ def one_reading_makes_a_baseline_bucket(monkeypatch):
                         lambda window_s, min_s, gap_s: dust.DustBaseline(window_s, min_s, gap_s, bucket_s=1))
 
 
-def system(aq=None, dust=None, min_s=9):
+def system(dust=None, min_s=9):
     data = copy.deepcopy(SYSTEM_DEFAULTS)
-    if aq:
-        data["air_quality"].update(upper_limit=aq[0], hold_s=aq[1])
     if dust:
         data["dust"].update(upper_limit=dust[0], hold_s=dust[1])
     data["dust"]["baseline_min_s"] = min_s
@@ -69,85 +67,71 @@ class Room:
         return [event["message"] for event in self.store.events()]
 
 
-# Air quality.
+# Bosch index (System page) and the air quality index from dust.
 
-def test_air_quality_block_is_calibrating_until_bosch_accuracy_reaches_two(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 6)))
-    status = room.step(0, reading(iaq=None, accuracy=0))
-    block = status["air_quality"]
-    assert block["state"] == "calibrating" and block["value"] is None and block["band"] is None
-    assert block["check"] == {"state": "paused", "reason": "calibrating",
-                              "message": "The Bosch index is calibrating. The air quality check is paused."}
-    assert block["name"] == "Air quality index" and block["unit"] == ""
-    assert block["estimate"] is True and block["source"] == "Bosch estimate"
-    assert block["limit"] == 150 and block["hold_s"] == 6
+def test_bosch_block_is_calibrating_until_accuracy_reaches_two(tmp_path):
+    room = Room(tmp_path)
+    block = room.step(0, reading(iaq=None, accuracy=0))["bosch_iaq"]
+    assert block["state"] == "calibrating" and block["value"] is None and block["message"] is None
     status = room.step(3, reading(iaq=57.25, accuracy=2))
-    assert status["air_quality"]["state"] == "current"
-    assert status["air_quality"]["value"] == 57.25 and status["air_quality"]["band"] == "good"
-    assert status["air_quality"]["accuracy"] == 2
-    assert status["air_quality"]["check"]["state"] == "running"
+    assert status["bosch_iaq"]["state"] == "current"
+    assert status["bosch_iaq"]["value"] == 57.25 and status["bosch_iaq"]["accuracy"] == 2
+    assert "limit" not in status["bosch_iaq"]
 
 
 def test_retained_index_is_not_shown_as_current(tmp_path):
     room = Room(tmp_path)
     room.step(0, reading(iaq=80))
     status = room.step(14)  # older than the reading-gap limit
-    assert status["air_quality"]["state"] == "unavailable" and status["air_quality"]["value"] is None
+    assert status["bosch_iaq"]["state"] == "unavailable" and status["bosch_iaq"]["value"] is None
     assert status["bsec_iaq"] == 80  # still available as a system detail
 
 
-def test_shipped_settings_leave_both_checks_off(tmp_path):
+def test_shipped_settings_leave_the_dust_check_off(tmp_path):
     status = Room(tmp_path).step(0, reading(iaq=400), dust_mv=900)
-    assert status["air_quality"]["check"] == {
-        "state": "off", "reason": "no_limit",
-        "message": "No air quality limit is set in the system settings."}
     assert status["dust_ugm3"]["check"] == {
         "state": "off", "reason": "no_limit", "message": "No dust limit is set in the system settings."}
     assert status["limit_alerts"] == [] and status["limit_pending"] == []
+    assert status["air_quality"]["limit"] is None and "check" not in status["air_quality"]
 
 
-def test_sustained_air_quality_breach_alerts_and_ends(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 6)))
-    room.step(0, reading(iaq=182))
-    status = room.step(3, reading(iaq=182))
-    assert status["limit_pending"] == [{
-        "metric": "air_quality", "name": "Air quality index", "unit": "", "direction": "high",
-        "limit": 150, "value": 182, "breach_started_at": 100000, "elapsed_s": 3, "hold_s": 6,
-        "remaining_s": 3}]
-    status = room.step(6, reading(iaq=182))
-    assert [alert["metric"] for alert in status["limit_alerts"]] == ["air_quality"]
-    assert room.messages()[0] == "Air quality index above the configured limit of 150 for 6 s. Value 182."
-    room.step(9, reading(iaq=90))
-    assert room.messages()[0] == ("Air quality index above the configured limit of 150: alert ended after 3 s. "
-                                  "Value 90 is within the configured limits.")
+def test_air_quality_tile_shows_index_and_from_dust_note(tmp_path):
+    room = Room(tmp_path, system(min_s=3))
+    status = room.step(0, reading(iaq=None, accuracy=0), dust_mv=920)
+    block = status["air_quality"]
+    assert block["state"] == "establishing_baseline" and block["value"] is None and block["band"] is None
+    assert block["name"] == "Air quality index" and block["unit"] == ""
+    assert block["estimate"] is True and block["source"] == "from dust sensor"
+    room.step(3, reading(), dust_mv=1000)
+    block = room.step(6, reading(), dust_mv=1170)["air_quality"]
+    # 50 µg/m³: (150 - 101) / (55.4 - 35.5) * (50.0 - 35.5) + 101 = 136.7 -> 137
+    assert block["state"] == "current" and block["dust_ugm3"] == pytest.approx(50)
+    assert block["value"] == 137 and block["band"] == "Unhealthy for Sensitive Groups"
+    assert len(block["breakpoints"]) == 6
+    # The Bosch value does not feed the tile: a gas fault leaves the index available.
+    for now in (9, 12, 15, 18):
+        status = room.step(now, reading(gas=FAULT_OHMS), dust_mv=1170)
+    assert status["gas_sensor_fault"] and status["air_quality"]["value"] == 137
 
 
-def test_air_quality_alert_needs_occupancy_and_stops_when_bosch_recalibrates(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 3)))
-    room.step(0, reading(iaq=182), occupancy="unknown")
-    status = room.step(3, reading(iaq=182), occupancy="unknown")
-    assert status["limit_pending"] == [] and status["air_quality"]["check"]["reason"] == "occupancy_unknown"
-    room.step(6, reading(iaq=182))
-    assert room.step(9, reading(iaq=182))["limit_alerts"]
-    status = room.step(12, reading(iaq=182, accuracy=1))
-    assert status["limit_alerts"] == []
-    assert room.kinds()[0] == "limit_reset_estimate"
-    assert room.messages()[0] == (
-        "Air quality index above the configured limit of 150: alert stopped after 3 s because the Bosch "
-        "index is calibrating. Last value 182. The air quality check is paused.")
+def test_dust_tile_words_follow_index_table(tmp_path):
+    room = Room(tmp_path, system(min_s=3))
+    room.step(0, reading(), dust_mv=920)
+    status = room.step(3, reading(), dust_mv=920 + 20)  # 4 µg/m3
+    assert status["dust_ugm3"]["level"] == status["air_quality"]["band"] == "Good"
+    status = room.step(6, reading(), dust_mv=1170)  # 50 µg/m3
+    assert status["dust_ugm3"]["level"] == status["air_quality"]["band"]
+    assert status["dust_ugm3"]["level"] == "Unhealthy for Sensitive Groups"
 
 
-def test_air_quality_check_is_independent_of_the_patient_profile(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 3)), profile={"limits": {"temp_c": [20, 27]}, "hold_s": 3})
-    room.step(0, reading(iaq=182))
-    assert room.step(3, reading(iaq=182))["limit_alerts"]
-    room.store.save_profile({"limits": {"temp_c": [20, 28]}, "hold_s": 3})
-    status = room.step(6, reading(iaq=182))
-    assert [alert["metric"] for alert in status["limit_alerts"]] == ["air_quality"]
-    room.store.profile_path.unlink()
-    status = room.step(9, reading(iaq=182))
-    assert status["limit_monitoring"]["reason"] == "no_profile"
-    assert [alert["metric"] for alert in status["limit_alerts"]] == ["air_quality"]
+def test_air_quality_has_no_alert_of_its_own(tmp_path):
+    room = Room(tmp_path, system(dust=(100, 3), min_s=3))
+    room.step(0, reading(iaq=450), dust_mv=920)
+    room.step(3, reading(iaq=450), dust_mv=920)
+    room.step(6, reading(iaq=450), dust_mv=1600)
+    status = room.step(9, reading(iaq=450), dust_mv=1600)
+    assert [alert["metric"] for alert in status["limit_alerts"]] == ["dust_ugm3"]
+    assert status["air_quality"]["value"] > 150  # the index shows it, the one alert is the dust alert
 
 
 # Dust estimate.
@@ -166,7 +150,7 @@ def test_dust_establishes_a_baseline_before_showing_an_estimate(tmp_path):
     status = room.step(6, reading(), dust_mv=1170)
     block = status["dust_ugm3"]
     assert block["state"] == "current" and block["baseline_mv"] == 920
-    assert block["value"] == pytest.approx(50) and block["level"] == "clean"
+    assert block["value"] == pytest.approx(50) and block["level"] == "Unhealthy for Sensitive Groups"
     assert status["dust"]["estimated_dust_ug_m3"] == pytest.approx(50)
     assert status["dust"]["calibration"] == "automatic_baseline"
 
@@ -250,11 +234,11 @@ def test_dust_alert_stops_when_dust_records_stop(tmp_path):
     assert status["dust_ugm3"]["check"]["reason"] == "reading_not_current"
 
 
-def test_current_estimates_are_stored_as_series(tmp_path):
+def test_only_the_dust_estimate_is_stored_as_a_series(tmp_path):
     room = Room(tmp_path, system(min_s=3))
     room.step(0, reading(iaq=None, accuracy=0), dust_mv=920)
     room.step(3, reading(iaq=70), dust_mv=1420)
-    assert room.store.history("air_quality", 100060) == [{"at": 99960, "avg": 70, "min": 70, "max": 70}]
+    assert room.store.history("air_quality", 100060) == []  # the index is worked out when the page asks
     assert room.store.history("dust_ugm3", 100060) == [{"at": 99960, "avg": 100, "min": 100, "max": 100}]
 
 
@@ -271,11 +255,12 @@ def test_demo_settings_drive_the_simulated_episode(tmp_path):
         status = status_record(room.state, now, transport, monotonic_origin=0, utc_origin=100000)
         room.session.update(status, now, now + 100000, "occupied")
         seen[now] = status
-    assert seen[0]["air_quality"]["state"] == "calibrating"
-    assert seen[60]["air_quality"]["state"] == "current"
+    assert seen[0]["bosch_iaq"]["state"] == "calibrating"
+    assert seen[60]["bosch_iaq"]["state"] == "current"
     assert seen[90]["dust_ugm3"]["state"] == "current"
+    assert seen[90]["air_quality"]["state"] == "current" and seen[90]["air_quality"]["value"] is not None
     metrics = {alert["metric"] for status in seen.values() for alert in status["limit_alerts"]}
-    assert metrics == {"air_quality", "dust_ugm3"}
+    assert metrics == {"dust_ugm3"}
 
 
 # Profile label.
@@ -370,11 +355,11 @@ def test_gas_fault_constants_live_in_one_place():
 def test_gas_fault_starts_after_three_readings_not_two(tmp_path):
     room = Room(tmp_path)
     status = stuck(room, [0, 3])
-    assert status["air_quality"]["state"] == "current" and status["gas_sensor_fault"] is False
+    assert status["bosch_iaq"]["state"] == "current" and status["gas_sensor_fault"] is False
     status = room.step(6, reading(gas=FAULT_OHMS))
-    block = status["air_quality"]
+    block = status["bosch_iaq"]
     assert status["gas_sensor_fault"] is True
-    assert block["state"] == "unavailable" and block["value"] is None and block["band"] is None
+    assert block["state"] == "unavailable" and block["value"] is None
     assert block["reason"] == "gas_sensor_fault" and block["message"] == FAULT_TEXT
 
 
@@ -395,8 +380,8 @@ def test_a_normal_reading_interrupts_the_start_count_and_twenty_clear_the_fault(
     status = room.step(18, reading(gas=250000))
     assert status["gas_sensor_fault"] is True  # one normal reading no longer clears it
     status = normal(room, 21, 19, iaq=60)
-    assert status["gas_sensor_fault"] is False and status["air_quality"]["state"] == "current"
-    assert status["air_quality"]["value"] == 60
+    assert status["gas_sensor_fault"] is False and status["bosch_iaq"]["state"] == "current"
+    assert status["bosch_iaq"]["value"] == 60
 
 
 def test_the_same_reading_seen_twice_counts_once(tmp_path):
@@ -405,25 +390,6 @@ def test_the_same_reading_seen_twice_counts_once(tmp_path):
     room.step(3, reading(gas=FAULT_OHMS))
     assert room.step(4)["gas_sensor_fault"] is False
     assert room.step(5)["gas_sensor_fault"] is False
-
-
-def test_air_quality_alarm_check_is_suppressed_while_faulted(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 6)))
-    status = stuck(room, [0, 3, 6, 9, 12], iaq=400)
-    assert status["gas_sensor_fault"] is True
-    assert status["limit_alerts"] == [] and status["limit_pending"] == []
-    assert not [m for m in room.messages() if "Air quality" in m and "limit" in m]
-    assert status["air_quality"]["check"]["state"] == "paused"
-    assert status["air_quality"]["check"]["reason"] == "gas_sensor_fault"
-
-
-def test_a_breach_in_progress_ends_when_the_fault_starts(tmp_path):
-    room = Room(tmp_path, system(aq=(150, 60)))
-    room.step(0, reading(iaq=400))
-    assert room.step(3, reading(iaq=400))["limit_pending"]
-    for now in (6, 9, 12):
-        status = room.step(now, reading(iaq=400, gas=FAULT_OHMS))
-    assert status["limit_pending"] == []
 
 
 def test_gas_fault_is_logged_when_it_starts_and_clears(tmp_path):
@@ -455,7 +421,7 @@ def test_gas_fault_does_not_clear_before_twenty_normal_readings(tmp_path, count)
     stuck(room, [0, 3, 6])
     status = normal(room, 9, count)
     assert status["gas_sensor_fault"] is True
-    assert status["air_quality"]["state"] == "unavailable" and status["air_quality"]["value"] is None
+    assert status["bosch_iaq"]["state"] == "unavailable" and status["bosch_iaq"]["value"] is None
 
 
 def test_gas_fault_clears_after_twenty_normal_readings(tmp_path):
@@ -463,7 +429,7 @@ def test_gas_fault_clears_after_twenty_normal_readings(tmp_path):
     stuck(room, [0, 3, 6])
     status = normal(room, 9, 20)
     assert status["gas_sensor_fault"] is False
-    assert status["air_quality"]["state"] == "current" and status["air_quality"]["value"] == 500
+    assert status["bosch_iaq"]["state"] == "current" and status["bosch_iaq"]["value"] == 500
 
 
 def test_a_stuck_reading_in_the_clearing_run_restarts_it(tmp_path):
@@ -473,16 +439,6 @@ def test_a_stuck_reading_in_the_clearing_run_restarts_it(tmp_path):
     assert room.step(100, reading(gas=FAULT_OHMS))["gas_sensor_fault"] is True
     assert normal(room, 103, 19)["gas_sensor_fault"] is True
     assert normal(room, 160, 1)["gas_sensor_fault"] is False
-
-
-def test_no_air_quality_sample_is_stored_while_faulted_or_clearing(tmp_path):
-    room = Room(tmp_path)
-    stuck(room, [0, 3, 6])
-    normal(room, 9, 19, iaq=500)
-    assert [b["max"] for b in room.store.history("air_quality", 100100)] == [60.0]  # only the 2 readings before the fault
-    assert "Gas sensor alert cleared." not in room.messages()
-    normal(room, 66, 1, iaq=500)  # the 20th normal reading clears the fault and 500 is stored
-    assert max(b["max"] for b in room.store.history("air_quality", 100100)) == 500
 
 
 def test_one_fault_ended_event_when_the_fault_really_clears(tmp_path):
@@ -512,4 +468,4 @@ def test_real_baseline_ignores_one_low_dust_reading(tmp_path, monkeypatch):
     block = status["dust_ugm3"]
     assert block["state"] == "current"
     assert block["baseline_mv"] > 750
-    assert block["value"] < 15 and block["level"] == "clean"
+    assert block["value"] < 15 and block["level"] in ("Good", "Moderate")

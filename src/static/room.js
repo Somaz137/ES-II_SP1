@@ -8,6 +8,8 @@ const PATIENT = ["temp_c", "humidity_pct"];
 // Pressure is a stored and charted value with no limit. Its tile is on the System page.
 const DETAIL = ["pressure_hpa"];
 const SYSTEM = ["air_quality", "dust_ugm3"];
+// Only the dust estimate has an alert. The air quality index is worked out from the dust value.
+const ALERTING = ["dust_ugm3"];
 const TILES = [...PATIENT, ...SYSTEM];
 const SHOWN = [...PATIENT, ...DETAIL, ...SYSTEM];
 const SHORT = {temp_c: "Temperature", humidity_pct: "Humidity", pressure_hpa: "Pressure",
@@ -89,9 +91,9 @@ function reading(v, key) {
     out.fresh = "fresh";
   } else {
     const block = status?.[key];
-    out.age = key === "dust_ugm3" ? (status?.dust?.age_s == null ? null : status.dust.age_s + since) :
-      (status?.measurement_age_s == null ? null : status.measurement_age_s + since);
-    const source = key === "air_quality" ? "Bosch estimate" : "estimate";
+    // Both estimates come from the dust record, so both use its age.
+    out.age = status?.dust?.age_s == null ? null : status.dust.age_s + since;
+    const source = key === "air_quality" ? "from dust sensor" : "estimate";
     if (!block || !current) { out.chip = "No current value"; return out; }
     if (block.state !== "current") {
       out.fresh = "word";
@@ -124,6 +126,7 @@ function limitText(v, key) {
   const limit = v.limits[key];
   if (DETAIL.includes(key)) return "System detail, no limit";
   if (PATIENT.includes(key)) return limit ? `Range ${fmt(limit.low, key)}–${fmt(limit.high, key)}${NB}${UNIT[key]}` : "No range configured";
+  if (key === "air_quality") return "No alert of its own, see Dust";
   if (!v.status?.[key]) return "System limit not known";
   return limit ? `System limit ${withUnit(limit.high, key)} for ${duration(limit.hold)}` : "No system limit configured";
 }
@@ -425,7 +428,7 @@ function renderTrends(v) {
     const trend = v.trends[key], limit = v.limits[key], r = reading(v, key);
     const sum = summarise(trend.buckets, key, limit, w.bucket);
     $(key + "-trend-unit").textContent = (key === "air_quality" ? "index" : UNIT[key]) + " · " +
-      (limit ? (limit.low != null ? `range ${fmt(limit.low, key)}–${fmt(limit.high, key)}` : "limit " + fmt(limit.high, key)) : "no limit set") +
+      (limit ? (limit.low != null ? `range ${fmt(limit.low, key)}–${fmt(limit.high, key)}` : "limit " + fmt(limit.high, key)) : (key === "air_quality" ? "from dust sensor" : "no limit set")) +
       (trend.estimate ? " · estimate" : "") + (DETAIL.includes(key) ? " · system detail" : "");
     const now = $(key + "-trend-now"), state = $(key + "-trend-state");
     now.textContent = r.fresh === "word" ? "" : r.value == null ? "—" : fmt(r.value, key);
@@ -439,7 +442,7 @@ function renderTrends(v) {
       duration(sum.outsideS) + " in total" : null;
     RoomChart.draw($(key + "-trend"), {buckets: trend.buckets, start, end: v.now, bucketS: w.bucket, small: true,
       low: limit?.low ?? null, high: limit?.high ?? null, digits: DIGITS[key], unit: UNIT[key], name: SHORT[key],
-      alertLabel: label, noteLabel: limit ? null : "no limit set",
+      alertLabel: label, noteLabel: limit ? null : key === "air_quality" ? "from dust sensor" : "no limit set",
       summary: `${SHORT[key]}, ${w.words}. ` + (sum ? `Lowest ${withUnit(sum.low, key)}, highest ${withUnit(sum.high, key)}.` : "No readings.")});
     const tr = document.createElement("tr");
     const cell = (content, cls) => { const td = document.createElement("td"); td.textContent = content; if (cls) td.className = cls; tr.append(td); };
@@ -576,7 +579,7 @@ function renderLimits(v) {
     setTone($(key + "-now-chip"), r.fresh === "fresh" ? r.tone : "none",
       (r.fresh === "fresh" ? r.chip : r.fresh === "retained" ? "retained, " + ago(r.age) : "no reading").toLowerCase());
   }
-  for (const key of SYSTEM) {
+  for (const key of ALERTING) {
     const block = v.status?.[key];
     $(key + "-system-limit").textContent = !block ? "not known until the monitor reports" :
       block.limit == null ? "off, no limit configured" :
@@ -652,7 +655,7 @@ function renderSystem(v) {
   pathRow("bme680", !known(b) ? "none" : b.alert_active ? "red" : b.measurement_current ? "green" : "amber",
     !known(b) ? unknown : b.alert_active ? "Readings missing, alert active" : b.measurement_current ? "Readings current" : "Readings " + word(b.state),
     b.measurement_age_s == null ? "—" : ago(b.measurement_age_s),
-    status?.air_quality ? `Bosch accuracy ${status.air_quality.accuracy ?? "unknown"} of 3 · gas sensor ${status.gas_sensor_fault ? "fault" : word(status.gas_calibration)}` : "—");
+    status?.bosch_iaq ? `Bosch accuracy ${status.bosch_iaq.accuracy ?? "unknown"} of 3 · gas sensor ${status.gas_sensor_fault ? "fault" : word(status.gas_calibration)}` : "—");
   const d = h.dust;
   const baseline = status?.dust_ugm3 ? (status.dust_ugm3.state === "establishing_baseline" ? "Establishing baseline" : "Baseline established") : "—";
   pathRow("dust", !known(d) ? "none" : d.alert_active ? "red" : d.state === "fresh" ? "green" : "amber",
@@ -696,8 +699,10 @@ function renderSystem(v) {
     (current && status.dust.status === "fresh" ? "" : " (retained)");
   const base = status?.dust_ugm3?.baseline_mv;
   $("dust-baseline").textContent = base == null ? (status ? "not established yet" : "—") : Math.round(base) + NB + "mV";
-  const acc = status?.air_quality?.accuracy;
-  $("bosch-accuracy").textContent = acc == null ? "—" : acc + " of 3" + (acc < 3 && status.air_quality.state === "calibrating" ? ", calibrating" : "");
+  const bosch = status?.bosch_iaq, acc = bosch?.accuracy;
+  $("bosch-accuracy").textContent = acc == null ? "—" : acc + " of 3" + (acc < 3 && bosch.state === "calibrating" ? ", calibrating" : "");
+  $("bosch-iaq").textContent = !bosch ? "—" : bosch.message ? bosch.message :
+    bosch.state === "current" ? Math.round(bosch.value) + NB + "(0 to 500)" : bosch.state === "calibrating" ? "Calibrating" : "Not available";
   for (const node of document.querySelectorAll("[data-timing]")) {
     const key = node.dataset.timing, value = timing[key];
     node.textContent = value == null ? "—" : key.endsWith("_days") ? value + NB + (value === 1 ? "day" : "days") : value + NB + "s";

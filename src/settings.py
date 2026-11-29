@@ -200,79 +200,85 @@ def validate_runtime_settings(data: object) -> None:
     validate_online_settings(data)
 
 
-# System setup for air quality and dust. Equal to src/config/system.yaml; a test keeps them equal.
+# System setup for dust and the air quality index. Equal to src/config/system.yaml; a test keeps them equal.
+# The index table is the US EPA PM2.5 table (see the comment in system.yaml for the source).
 SYSTEM_DEFAULTS = {
-    "air_quality": {
-        "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT,
-        "bands": [{"up_to": 50, "word": "excellent"}, {"up_to": 100, "word": "good"},
-                  {"up_to": 150, "word": "lightly polluted"},
-                  {"up_to": 200, "word": "moderately polluted"},
-                  {"up_to": 250, "word": "heavily polluted"},
-                  {"up_to": 350, "word": "severely polluted"}, {"word": "extremely polluted"}],
-    },
     "dust": {
         "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT, "sensitivity_mv_per_mg_m3": 5000,
         "baseline_window_s": 86400, "baseline_min_s": 600, "baseline_gap_s": 60,
         "disconnected_below_mv": 100,
-        "levels": [{"up_to": 50, "word": "clean"}, {"up_to": 150, "word": "raised"}, {"word": "very high"}],
+    },
+    "dust_index": {
+        "breakpoints": [
+            {"c_low": 0.0, "c_high": 9.0, "i_low": 0, "i_high": 50, "word": "Good"},
+            {"c_low": 9.1, "c_high": 35.4, "i_low": 51, "i_high": 100, "word": "Moderate"},
+            {"c_low": 35.5, "c_high": 55.4, "i_low": 101, "i_high": 150,
+             "word": "Unhealthy for Sensitive Groups"},
+            {"c_low": 55.5, "c_high": 125.4, "i_low": 151, "i_high": 200, "word": "Unhealthy"},
+            {"c_low": 125.5, "c_high": 225.4, "i_low": 201, "i_high": 300, "word": "Very unhealthy"},
+            {"c_low": 225.5, "c_high": 325.4, "i_low": 301, "i_high": 500, "word": "Hazardous"},
+        ],
     },
 }
 
-# Demonstration values for `monitor.py --demo` only. They are not recommendations: short
-# hold times so the simulator shows an air-quality and a dust alert within minutes.
+# Demonstration values for `monitor.py --demo` only. They are not recommendations: a short
+# hold time so the simulator shows a dust alert within minutes.
 DEMO_SYSTEM_SETTINGS = {
-    "air_quality": {**SYSTEM_DEFAULTS["air_quality"], "upper_limit": 150, "hold_s": 30},
     "dust": {**SYSTEM_DEFAULTS["dust"], "upper_limit": 100, "hold_s": 30,
              "baseline_window_s": 3600, "baseline_min_s": 30},
+    "dust_index": SYSTEM_DEFAULTS["dust_index"],
 }
 
 BASELINE_WINDOW_MAX_S = 7 * 86400
-_SYSTEM_KEYS = {"air_quality": {"upper_limit", "hold_s", "bands"},
-                "dust": {"upper_limit", "hold_s", "sensitivity_mv_per_mg_m3",
+_SYSTEM_KEYS = {"dust": {"upper_limit", "hold_s", "sensitivity_mv_per_mg_m3",
                          "baseline_window_s", "baseline_min_s", "baseline_gap_s",
-                         "disconnected_below_mv", "levels"}}
+                         "disconnected_below_mv"},
+                "dust_index": {"breakpoints"}}
+_BREAKPOINT_KEYS = {"c_low", "c_high", "i_low", "i_high", "word"}
 
 
-def _words(key, entries):
+def _breakpoints(entries):
+    """Rows in rising order, each a concentration range and an index range with its word."""
     if not isinstance(entries, list) or len(entries) < 2:
-        raise ValueError(f"{key} needs at least two entries.")
+        raise ValueError("dust_index breakpoints needs at least two rows.")
     previous = None
-    for index, entry in enumerate(entries):
-        last = index == len(entries) - 1
-        if not isinstance(entry, dict) or set(entry) != ({"word"} if last else {"up_to", "word"}):
-            raise ValueError(f"{key}: each entry has up_to and word; the last has only word.")
-        word = entry["word"]
+    for row in entries:
+        if not isinstance(row, dict) or set(row) != _BREAKPOINT_KEYS:
+            raise ValueError("dust_index breakpoints: each row has c_low, c_high, i_low, i_high and word.")
+        for key in ("c_low", "c_high", "i_low", "i_high"):
+            value = row[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                    or value < 0:
+                raise ValueError(f"dust_index breakpoints: {key} must be a number of 0 or more.")
+        word = row["word"]
         if not isinstance(word, str) or not word.strip() or len(word) > 40:
-            raise ValueError(f"{key}: each word is non-empty text of at most 40 characters.")
-        if not last:
-            _positive(f"{key} up_to", entry["up_to"])
-            if previous is not None and entry["up_to"] <= previous:
-                raise ValueError(f"{key}: up_to values must increase.")
-            previous = entry["up_to"]
+            raise ValueError("dust_index breakpoints: each word is non-empty text of at most 40 characters.")
+        if row["c_low"] >= row["c_high"] or row["i_low"] >= row["i_high"]:
+            raise ValueError("dust_index breakpoints: each low value must be less than its high value.")
+        if previous is not None and (row["c_low"] <= previous["c_high"] or row["i_low"] <= previous["i_high"]):
+            raise ValueError("dust_index breakpoints: the rows must rise without overlap.")
+        previous = row
 
 
 def validate_system_settings(data: object) -> None:
-    """Both limits no_limit, or a limit with a hold time; display words in ascending order."""
+    """Dust limit and hold both no_limit, or a limit with a hold time; the index table in order."""
     if not isinstance(data, dict) or set(data) != set(_SYSTEM_KEYS):
-        raise ValueError("System settings need exactly air_quality and dust.")
+        raise ValueError("System settings need exactly dust and dust_index.")
     for name, keys in _SYSTEM_KEYS.items():
         section = data[name]
         if not isinstance(section, dict) or set(section) != keys:
             raise ValueError(f"{name} needs exactly: {', '.join(sorted(keys))}.")
-        limit, hold = section["upper_limit"], section["hold_s"]
-        for key, value in (("upper_limit", limit), ("hold_s", hold)):
-            if value is None:
-                raise ValueError(f"{name} {key}: write a number or {NO_LIMIT}.")
-        if (limit == NO_LIMIT) != (hold == NO_LIMIT):
-            raise ValueError(f"{name}: set upper_limit and hold_s together, or write {NO_LIMIT} for both.")
-        if limit != NO_LIMIT:
-            _positive(f"{name} upper_limit", limit)
-            _positive(f"{name} hold_s", hold)
-    if data["air_quality"]["upper_limit"] != NO_LIMIT and data["air_quality"]["upper_limit"] > 500:
-        raise ValueError("air_quality upper_limit must be within Bosch's 0 to 500 scale.")
-    _words("air_quality bands", data["air_quality"]["bands"])
     dust = data["dust"]
-    _words("dust levels", dust["levels"])
+    limit, hold = dust["upper_limit"], dust["hold_s"]
+    for key, value in (("upper_limit", limit), ("hold_s", hold)):
+        if value is None:
+            raise ValueError(f"dust {key}: write a number or {NO_LIMIT}.")
+    if (limit == NO_LIMIT) != (hold == NO_LIMIT):
+        raise ValueError(f"dust: set upper_limit and hold_s together, or write {NO_LIMIT} for both.")
+    if limit != NO_LIMIT:
+        _positive("dust upper_limit", limit)
+        _positive("dust hold_s", hold)
+    _breakpoints(data["dust_index"]["breakpoints"])
     for key in ("sensitivity_mv_per_mg_m3", "baseline_window_s", "baseline_min_s",
                 "baseline_gap_s", "disconnected_below_mv"):
         _positive(f"dust {key}", dust[key])

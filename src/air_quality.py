@@ -1,4 +1,6 @@
-"""Bosch air-quality index state and word bands. A Bosch estimate, not a measurement of a gas."""
+"""Air quality index from the dust estimate (EPA table), and the Bosch index state for the System page."""
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+import math
 
 # bsec_datatypes.h (BSEC2 1.10.2610) describes IAQ accuracy 0 as "Stabilization / run-in
 # ongoing", 1 as "Low accuracy", 2 as "Medium accuracy: auto-trimming ongoing" and 3 as
@@ -33,11 +35,41 @@ def air_quality_state(iaq, accuracy, reading_current, gas_fault=False):
     return "current" if iaq is not None else "unavailable"
 
 
-def band_word(value, bands):
-    """The word of the first entry whose up_to the value does not exceed; the last is open."""
-    if value is None:
+def dust_index(ug_m3, breakpoints):
+    """Air quality index (an integer) for a dust estimate in µg/m³, by the EPA equation.
+
+    The estimate is cut (not rounded) to 1 decimal, then Ip = (IHi - ILo) / (BPHi - BPLo)
+    * (Cp - BPLo) + ILo, rounded to the nearest integer. Above the top row the top slope
+    goes on, as the EPA says for values over 500. None when there is no estimate.
+    """
+    if (isinstance(ug_m3, bool) or not isinstance(ug_m3, (int, float)) or not math.isfinite(ug_m3)
+            or not breakpoints):
         return None
-    for entry in bands:
-        if "up_to" not in entry or value <= entry["up_to"]:
-            return entry["word"]
-    return None
+    # Decimal keeps 9.1 as 9.1: a binary float can fall just below it and change the row.
+    cut = max(Decimal(0), Decimal(repr(float(ug_m3))).quantize(Decimal("0.1"), rounding=ROUND_DOWN))
+    row = next((row for row in breakpoints if cut <= Decimal(repr(float(row["c_high"])))), breakpoints[-1])
+    c_low, c_high = Decimal(repr(float(row["c_low"]))), Decimal(repr(float(row["c_high"])))
+    i_low, i_high = Decimal(row["i_low"]), Decimal(row["i_high"])
+    index = (i_high - i_low) / (c_high - c_low) * (cut - c_low) + i_low
+    return int(index.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def index_word(index, breakpoints):
+    """The EPA category word of an index; the top word for any index above the table."""
+    if index is None:
+        return None
+    for row in breakpoints:
+        if index <= row["i_high"]:
+            return row["word"]
+    return breakpoints[-1]["word"]
+
+
+def index_buckets(dust_buckets, breakpoints):
+    """The index for each trend bucket of the dust series, computed when the page asks.
+
+    The index rises with the concentration, so the lowest and highest dust value of a bucket
+    give the lowest and highest index. Nothing extra is stored.
+    """
+    return [{"at": bucket["at"], "avg": dust_index(bucket["avg"], breakpoints),
+             "min": dust_index(bucket["min"], breakpoints), "max": dust_index(bucket["max"], breakpoints)}
+            for bucket in dust_buckets]

@@ -323,19 +323,20 @@ def test_invalid_label_is_refused_and_kept_in_the_form(app_store, label, message
 
 def test_system_limit_trends_follow_the_published_limits(app_store):
     client, store = app_store
-    store.write("status", {"updated_at": time.time(), "air_quality": {"limit": 150},
-                           "dust_ugm3": {"limit": None}})
+    store.write("status", {"updated_at": time.time(), "air_quality": {"limit": None},
+                           "dust_ugm3": {"limit": 100}})
     trends = client.get("/api/room").json["trends"]
-    assert trends["air_quality"]["limit_checked"] is True
-    assert trends["dust_ugm3"]["limit_checked"] is False
+    assert trends["air_quality"]["limit_checked"] is False
+    assert trends["dust_ugm3"]["limit_checked"] is True
 
 
 def test_api_returns_the_new_measurement_blocks(app_store):
     client, store = app_store
     publish_live(store, [24, 24])
     status = client.get("/api/room").json["status"]
-    assert status["air_quality"]["state"] == "unavailable"  # this line has no Bosch fields
-    assert status["air_quality"]["source"] == "Bosch estimate"
+    assert status["air_quality"]["state"] == "establishing_baseline"  # it follows the dust value
+    assert status["air_quality"]["source"] == "from dust sensor"
+    assert status["bosch_iaq"]["state"] == "unavailable"  # this line has no Bosch fields
     assert status["dust_ugm3"]["state"] == "establishing_baseline"
     assert status["dust_ugm3"]["source"] == "estimate"
     assert status["gas_calibration"] and "gas_ohms" in status["last_reading"]
@@ -549,3 +550,45 @@ def test_pressure_tile_on_system_page_not_patient_page(app_store):
     assert 'id="pressure_hpa-trend"' in client.get("/trends").get_data(as_text=True)
     script = client.get("/static/room.js").get_data(as_text=True)
     assert 'const PATIENT = ["temp_c", "humidity_pct"];' in script
+
+
+def test_trends_has_separate_index_and_dust_series(app_store):
+    from settings import SYSTEM_DEFAULTS
+
+    client, store = app_store
+    now = time.time()
+    table = SYSTEM_DEFAULTS["dust_index"]["breakpoints"]
+    store.publish({"updated_at": now, "air_quality": {"limit": None, "breakpoints": table},
+                   "dust_ugm3": {"limit": None}},
+                  [("dust_ugm3", now - 30, 22.2), ("dust_ugm3", now - 20, 40.0),
+                   ("air_quality", now - 30, 999)], [], now)  # an old stored Bosch row must not show
+    trends = client.get("/api/room").json["trends"]
+    assert trends["dust_ugm3"]["unit"] == "µg/m³" and trends["air_quality"]["unit"] == ""
+    dust, index = trends["dust_ugm3"]["buckets"], trends["air_quality"]["buckets"]
+    assert [b["at"] for b in dust] == [b["at"] for b in index]
+    assert dust[0]["min"] == 22.2 and dust[0]["max"] == 40.0
+    # avg 31.1 -> 51 + 49 / 26.3 * 22.0 = 92; 22.2 -> 75; 40.0 -> 101 + 49 / 19.9 * 4.5 = 112
+    assert (index[0]["min"], index[0]["avg"], index[0]["max"]) == (75, 92, 112)
+
+
+def test_trends_index_is_empty_before_the_monitor_publishes_the_table(app_store):
+    client, store = app_store
+    now = time.time()
+    store.publish({}, [("dust_ugm3", now - 30, 22.2)], [], now)
+    trends = client.get("/api/room").json["trends"]
+    assert trends["dust_ugm3"]["buckets"] and trends["air_quality"]["buckets"] == []
+
+
+def test_bosch_iaq_on_system_page(app_store):
+    client, _ = app_store
+    page = client.get("/system").get_data(as_text=True)
+    assert 'id="bosch-iaq"' in page and 'id="bosch-accuracy"' in page
+    assert "bosch" not in client.get("/").get_data(as_text=True).lower()
+    script = client.get("/static/room.js").get_data(as_text=True)
+    assert "status?.bosch_iaq" in script and "from dust sensor" in script
+
+
+def test_air_quality_tile_shows_index_and_from_dust_note_on_overview(app_store):
+    client, _ = app_store
+    page = client.get("/").get_data(as_text=True)
+    assert 'id="tile-air_quality"' in page and "index</span>" in page and 'id="tile-dust_ugm3"' in page
