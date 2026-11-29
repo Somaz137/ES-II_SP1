@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Measured on the laptop, 29 November 2026 (report/reference_files/LINUX_VERIFICATION_2026-11-29.md).
+# Measured on the laptop, 29 November 2026.
 ONE_ROOM = {"minutes": 30, "largest_gap_s": 3.05, "gaps_over_5_5_s": 0, "largest_write_ms": 78,
             "cleanups": 87, "rows_deleted": 308464, "largest_cleanup_ms": 29}
 CAMERA_S = {"median": 0.43, "slowest": 0.66, "interval": 5.0}

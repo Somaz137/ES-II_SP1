@@ -133,7 +133,7 @@ The [README](../README.md) is the exact recipe: clone, install, run the demo, ru
 
 - One room, 30 minutes with the real code: the largest gap between status writes was 3.05 s, and no gap was over 5.5 s. The largest status write took 78 ms. The cleanup of old rows ran 87 times in the test and deleted 308 464 old rows. The largest cleanup took 29 ms. These numbers show that cleaning old data does not delay the status.
 - Camera check, 20 in a row: median 0.43 s, slowest 0.66 s. That is 13 % of the 5 s interval.
-- Source: `report/reference_files/LINUX_VERIFICATION_2026-11-29.md` and the earlier verification records in the same folder.
+- Source: the 29 November 2026 bench record and the earlier bench records. They were kept as dated notes in development and are summarized in this report.
 
 **On the real board (bench, November 2026).** The serial link, the alarm replies (about 10 ms) and the LED work. Temperature, humidity and pressure arrive every 3.0 s (58 readings in 180 s). The sensors respond: a fingertip gave +6.0 C, a breath gave +14.5 % RH in 9 s, a lift of 1.8 m gave -0.212 hPa (about 1.77 m). Absolute accuracy was not checked, because there is no reference instrument. A 34-minute run with the real board and camera gave no communication alerts, and occupancy worked. A dust cloud gave one very high record and a short alert, then clean air.
 
@@ -176,7 +176,7 @@ The [README](../README.md) is the exact recipe: clone, install, run the demo, ru
 ## References
 
 1. Bosch Sensortec. BSEC2 library and BME680 data sheet (revision 1.9). https://www.bosch-sensortec.com
-2. Sharp. GP2Y1010AU0F optical dust sensor data sheet. Notes in `report/design_notes/SHARP_DUST_INTEGRATION.md`.
+2. Sharp. GP2Y1010AU0F optical dust sensor data sheet.
 3. U.S. EPA. Technical Assistance Document for the Reporting of Daily Air Quality, the Air Quality Index (AQI), EPA-403/B-26-003, May 2026, Table 6 (PM2.5 breakpoints). https://document.airnow.gov/technical-assistance-document-for-the-reporting-of-daily-air-quailty.pdf
 4. Z. Ge, S. Liu, F. Wang, Z. Li, J. Sun. YOLOX: Exceeding YOLO Series in 2021. arXiv:2107.08430.
 5. OpenCV Zoo. YOLOX person detection model `object_detection_yolox_2022nov.onnx` (Apache 2.0). https://github.com/opencv/opencv_zoo
@@ -203,7 +203,7 @@ The full technical description is in the [system reference](reference_files/SYST
 - The dashboard is redesigned as five pages (Overview, Trends, Events, Patient limits, System).
 - Air quality was shown as Bosch's index and dust as an estimated concentration, both with words (since 29 November 2026 the Air quality tile is an index from the dust sensor). The dust limit is system setup. The profile has a short label. Implemented on 15 November. This replaces the earlier raw-signals-only rule.
 
-Later decisions are in the dated designs under `report/design_notes/superpowers/specs/`: dust disconnect and alarm link (20 November), BSEC state on the laptop (20 November), occupancy detector and override (20 and 23 November, implemented and merged to `main` 27 November), sensor check (25 November) and the BME680 gas heater (25 November, decided 28 November: see [BME680 gas: decision](reference_files/SYSTEM_REFERENCE.md#bme680-gas-decision)).
+Later decisions are in dated design notes (kept in development): dust disconnect and alarm link (20 November), BSEC state on the laptop (20 November), occupancy detector and override (20 and 23 November, implemented and merged to `main` 27 November), sensor check (25 November) and the BME680 gas heater (25 November, decided 28 November: see [BME680 gas: decision](reference_files/SYSTEM_REFERENCE.md#bme680-gas-decision)).
 
 Decision 27 November 2026: no hardware change for occupancy. A patient fully under a blanket is not detected automatically. The caregiver sets "Occupied" by hand.
 
@@ -260,6 +260,5 @@ Follow the course requirements and approved project decisions.
 Preserve the existing environment and required dependencies.
 Do not recreate the removed setup installer.
 Ask before adding unspecified dependencies, algorithms, services or hardware procedures.
-Use the [VIGIL comparison](reference_files/VIGIL_COMPARISON.md) for verified reference behaviour.
 The original course PDFs and VIGIL archive are not included in this repository.
 

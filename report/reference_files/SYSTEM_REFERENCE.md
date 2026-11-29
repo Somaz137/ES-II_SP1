@@ -119,9 +119,6 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/tools/read_sensor.py` | Prints the board's records from a serial port. | You want raw lines. |
 | `src/tools/check_setup.py` | Prints platform, Python, package and port facts. | You check a new laptop. |
 | `tests/` | The Python test suite (pytest) and `tests/fixtures/`. | You change Python code. |
-| `report/design_notes/SHARP_DUST_INTEGRATION.md` | Dust wiring, acquisition, estimate and baseline. | You touch the dust sensor. |
-| `report/design_notes/superpowers/specs/` | Designs, one file per feature, with dates. | You need the reason for a rule. |
-| `report/design_notes/superpowers/plans/` | Implementation plans for those designs. | You continue a feature. |
 | `report/reference_files/` | Verification records per date, the Python file guide, the course reference, the implementation plan and the VIGIL comparison. | You need evidence or history. |
 | `DESIGN.md`, `.impeccable/design.json` | The dashboard design system. | You change the page look. |
 | `requirements.txt` | Pinned Python packages. | You set up the environment. |
@@ -244,7 +241,7 @@ Bench results (laptop webcam, threshold 0.5, 12 frames each, no frame stored):
 
 - **Threshold.** The 27 November session tried thresholds from 0.50 down to 0.25. None passes the rule (at least 9 of 12 blanket frames, and an empty-room maximum 0.10 below the threshold). At 0.25 at most 1 of 12 blanket frames passed. `person_confidence` therefore stays at 0.5.
 - **MediaPipe comparison (bench only, not in production).** MediaPipe found the person under the blanket in 0/12 and 1/12 frames and lying in 12/12. On the empty room it gave 5/12 false sightings (top score up to 1.000). The project does not switch to it. A frame takes about 140 to 150 ms with YOLOX and about 12 ms with MediaPipe.
-- **Result.** YOLOX finds a standing or lying person in clear view. It can miss a person under a blanket or in a near-overexposed frame, and it found a seated person in 9 of 12 frames. The manual "Occupied" setting covers the blanket case. The 20 November numbers come from the [design](../design_notes/superpowers/specs/2026-11-20-occupancy-detector-override-design.md). The 27 November raw output is not in git.
+- **Result.** YOLOX finds a standing or lying person in clear view. It can miss a person under a blanket or in a near-overexposed frame, and it found a seated person in 9 of 12 frames. The manual "Occupied" setting covers the blanket case. The 20 November numbers come from the occupancy detector override design. The 27 November raw output is not in git.
 
 Communication details:
 
@@ -269,7 +266,7 @@ Bosch status labels (`gas_readiness.py`):
 - Missing or invalid status gives "unknown". A complete reading stays usable when its gas status is unknown. Firmware that sends no BSEC status gives "unknown" too.
 - Gas status is unavailable when communication times out or the latest input has measurement errors.
 - Bosch describes accuracy 0 as run-in ongoing and 1 as low accuracy. The Bosch index shows on the System page only. It has no word band.
-- Bosch's datasheet (revision 1.9) lists 1 Hz continuous mode for short tests only. Low-power mode updates every 3 s. The user chose low-power mode. See the [BSEC status design](../design_notes/superpowers/specs/2026-11-08-bsec-status-design.md).
+- Bosch's datasheet (revision 1.9) lists 1 Hz continuous mode for short tests only. Low-power mode updates every 3 s. The user chose low-power mode.
 
 ## Set up the laptop
 
@@ -372,7 +369,7 @@ The board is an ESP32-S3 (QFN56, revision v0.2) with 16 MB flash and 8 MB embedd
 | Alarm LED | Red 5 mm LED on GPIO10 through 220 ohm, active high (29 November 2026) | Not yet checked on the bench. The onboard RGB LED stays off. |
 | Buzzer module (HW-508) | GPIO13 | 1700 Hz PWM tone at alarm level 2. |
 
-Build options: `esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,CDCOnBoot=default`. ESP32 core 3.3.12, BSEC2 1.10.2610 (algorithm 2.6.1.0), BME68x 1.3.40408, arduino-cli 1.5.1. The sketch compiles for `CDCOnBoot=default` and `CDCOnBoot=cdc`. The sensor supply is 3.3 V (`ROOM_BME680_SUPPLY_MV 3300`). Check the supply again if the breakout changes. See the [ESP32-S3 port design](../design_notes/superpowers/specs/2026-11-15-esp32-s3-port-design.md).
+Build options: `esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,CDCOnBoot=default`. ESP32 core 3.3.12, BSEC2 1.10.2610 (algorithm 2.6.1.0), BME68x 1.3.40408, arduino-cli 1.5.1. The sketch compiles for `CDCOnBoot=default` and `CDCOnBoot=cdc`. The sensor supply is 3.3 V (`ROOM_BME680_SUPPLY_MV 3300`). Check the supply again if the breakout changes.
 The board runs the firmware in `src/firmware/` from 29 November 2026: the I2C pins SDA GPIO9 and SCL GPIO8, and the buzzer on GPIO13 with a 1700 Hz tone.
 
 | Item | Result on the board | Date |
@@ -398,9 +395,7 @@ The board runs the firmware in `src/firmware/` from 29 November 2026: the I2C pi
 | Long system run, real config, camera 0, 18:05:53 to 18:39:36 (bench log `longrun-monitor.out`, outside the repository) | No communication alerts. The dashboard's five pages and `/api/room` returned HTTP 200. Occupancy became Occupied at 18:12:14 and the hold kept it for about 10 minutes with no person seen. The hold end (Occupied at 14 minutes after the last sighting, not seen at 15 minutes) was checked with the real `OccupancyRule` and a simulated clock, and by `tests/test_occupancy_rule.py`. The BME680 dropped off the I2C bus from 18:08:05 to 18:16:44 (loose jumper wires; reseating fixed it). Alarm level 1 during that sensor alert. Level 2 for temperature above 25 °C (18:18) and humidity above 60 % (from 18:24; room about 60.3 %; example patient profile 50 to 60 % RH). The camera gave 63 failed checks and OpenCV warnings; occupancy still worked. Pass, with the BME680 contact fault (see item 3 of Remaining work in [the report](../report.md#c-remaining-work)). | 28 Nov |
 | Baseline check after the dust fix, 19:01:24 to 19:12:59, no camera (bench log `baselinecheck-monitor.out`, outside the repository) | Baseline appeared at 19:11:28 (10 minutes): 779.6 mV. The lowest single reading, 715.8 mV, was not used. Band "clean" in all 82 estimates (0 to 27 µg/m³). BME680 current throughout. Gas fault shown. Pass. | 28 Nov |
 
-Sharp dust note from 17 November 2026: with no dust sensor attached, the floating input read about 870 to 930 mV. The firmware sent these as normal dust records. A disconnected sensor then looked like a working one. The 100 mV floor rule does not catch a floating input at that level. Candidate fixes (not decided): a pull-down resistor on the dust input, or a firmware check that compares the signal with the sensor LED on and off. See the [dust integration](../design_notes/SHARP_DUST_INTEGRATION.md).
-
-Read the [25 November verification record](LINUX_VERIFICATION_2026-11-25.md) for the numbers, commands and flash sizes.
+Sharp dust note from 17 November 2026: with no dust sensor attached, the floating input read about 870 to 930 mV. The firmware sent these as normal dust records. A disconnected sensor then looked like a working one. The 100 mV floor rule does not catch a floating input at that level. Candidate fixes (not decided): a pull-down resistor on the dust input, or a firmware check that compares the signal with the sensor LED on and off.
 
 ## BME680 gas: decision
 
@@ -411,7 +406,7 @@ Heater tests on 28 November 2026 (bench logs `gasdiag.log` and `gassweep.log`, o
 History, 25 November 2026: a heater sweep (forced mode, no BSEC) gave real gas values at 200, 240 and 260 °C (18.4 to 46.5 kΩ). At 280 °C, 19 of 20 readings failed. At 300 °C, 17 of 20 failed. At 320 °C, 60 of 60 failed (all 12917166 ohm). The heater time (50, 100 or 150 ms) made no difference at 320 °C. A failure did not carry over to the next cooler step. There were no I2C errors. The BSEC configuration in use heats to about 320 °C (inference), so the Bosch index cannot work with this module.
 The 25 November options were: B, hardware (a capacitor at the power pins, a stronger supply or a new module), and C, software (the heater at or below 260 °C without BSEC). The 28 November tests show that the fault is in the chip. Option B does not apply. Option C stays possible future work: a real gas resistance at 260 °C or less, without BSEC and without an index. It is not planned.
 
-Temperature, humidity and pressure work while the sensor answers. See the [decision record](../design_notes/superpowers/specs/2026-11-25-bme680-gas-heater-decision.md) (written 25 November, before the 28 November tests).
+Temperature, humidity and pressure work while the sensor answers. The decision record was written on 25 November, before the 28 November tests.
 
 ## Current status
 
@@ -420,10 +415,10 @@ Automated tests and the simulator verify it. The board checks are in the table a
 
 Verification records:
 
-- [25 November 2026](LINUX_VERIFICATION_2026-11-25.md): sensor check runs, dust LED and BME680 diagnostic, heater sweep, flashes.
-- [17 November 2026](LINUX_VERIFICATION_2026-11-17.md): first flash and serial link check, no sensors.
-- [15 November 2026](LINUX_VERIFICATION_2026-11-15.md): software results.
-- [8 November 2026](LINUX_VERIFICATION_2026-11-08.md): virtual serial and compilation.
+- 25 November 2026: sensor check runs, dust LED and BME680 diagnostic, heater sweep, flashes.
+- 17 November 2026: first flash and serial link check, no sensors.
+- 15 November 2026: software results.
+- 8 November 2026: virtual serial and compilation.
 - The 20 November bench results are in the [firmware hardware checklist](../../src/firmware/README.md#hardware-checklist).
 
 | Check | Recorded result |
@@ -444,19 +439,18 @@ These checks do not establish physical sensor accuracy, calibration, camera dete
 
 ## Start here
 
-- [BSEC status design](../design_notes/superpowers/specs/2026-11-08-bsec-status-design.md): the Bosch status protocol and manufacturer sources.
-- [Room software design](../design_notes/superpowers/specs/2026-11-15-room-software-design.md): storage, rules, occupancy and dashboard as built.
-- [Local alarm design](../design_notes/superpowers/specs/2026-11-15-local-alarm-design.md): alarm levels, serial command, silence and reachability.
-- [Dashboard data contract](../design_notes/superpowers/specs/2026-11-15-dashboard-data-contract-design.md): the dashboard response, alert text, events, timing and retention.
-- [Sensor check design](../design_notes/superpowers/specs/2026-11-25-sensor-check-design.md): the bench check tool.
-- [Sharp dust integration](../design_notes/SHARP_DUST_INTEGRATION.md): dust wiring, calibration and checks.
+- BSEC status design: the Bosch status protocol and manufacturer sources.
+- Room software design: storage, rules, occupancy and dashboard as built.
+- Local alarm design: alarm levels, serial command, silence and reachability.
+- Dashboard data contract: the dashboard response, alert text, events, timing and retention.
+- Sensor check design: the bench check tool.
+- Sharp dust integration: dust wiring, calibration and checks.
 - [Firmware guide](../../src/firmware/README.md): sketch structure, build commands and hardware checks.
-- [25 November verification record](LINUX_VERIFICATION_2026-11-25.md): the current board results.
-- [BME680 gas heater decision](../design_notes/superpowers/specs/2026-11-25-bme680-gas-heater-decision.md): the open hardware or software choice.
-- [Manual reference](ROOM_ENVIRONMENT_SAFETY_CONTROL_MANUAL_REFERENCE.md): course requirements and source pointers.
+- 25 November verification record: the current board results.
+- BME680 gas heater decision: the open hardware or software choice.
 - [Python requirements](../../requirements.txt): package versions.
 
-History only (15 to 19 November 2026, not current guidance): the [implementation plan](ROOM_ENVIRONMENT_SAFETY_CONTROL_PROJECT8_IMPLEMENTATION_PLAN.md). The former human guide and Linux handoff were folded into this file and removed on 27 November 2026.
+History only (15 to 19 November 2026, not current guidance): the implementation plan (removed). The former human guide and Linux handoff were folded into this file and removed on 27 November 2026.
 Older preparation notes and component checklists describe the state before the recorded Linux sessions.
 Do not repeat completed checks without a change, failure or specific open concern.
 
@@ -473,7 +467,7 @@ python src/dashboard.py --online
 
 Roles: **viewer** sees the pages. **nurse** also uses Silence, Acknowledge, occupancy and the patient limits (change, Remove limit). **admin** also manages users and rooms. Each control checks the role on the server. On this computer there is no sign-in: it counts as admin, and events say "by local". Events name the user, for example "Alarm silenced by anna (online)".
 
-Users page (`/users`, admin only, also online): add a user, remove a user, reset a PIN. Online, the admin enters their own PIN again before each change. Each change is an event. The last admin cannot be removed. Terminal commands for the same (the first admin, or a dashboard that does not work): `--add-user NAME --role ROLE`, `--remove-user NAME`, `--reset-pin NAME`, `--list-users`. The session key stays in `src/config/online_secret.yaml`; the code only reads `secret_key` from it and ignores an old `password_hash` (the shared password is gone). Without the file, the session key lives until `dashboard.py` stops. Without an admin user or without `cloudflared`, the local dashboard still runs and the System page says why online access is off or failed. Stop online access by stopping `dashboard.py`. Port, program path and sign-in lifetime are in `src/config/runtime.yaml`. Design: [online access](../design_notes/superpowers/specs/2026-11-19-online-access-design.md).
+Users page (`/users`, admin only, also online): add a user, remove a user, reset a PIN. Online, the admin enters their own PIN again before each change. Each change is an event. The last admin cannot be removed. Terminal commands for the same (the first admin, or a dashboard that does not work): `--add-user NAME --role ROLE`, `--remove-user NAME`, `--reset-pin NAME`, `--list-users`. The session key stays in `src/config/online_secret.yaml`; the code only reads `secret_key` from it and ignores an old `password_hash` (the shared password is gone). Without the file, the session key lives until `dashboard.py` stops. Without an admin user or without `cloudflared`, the local dashboard still runs and the System page says why online access is off or failed. Stop online access by stopping `dashboard.py`. Port, program path and sign-in lifetime are in `src/config/runtime.yaml`.
 
 ### Remove limit and Add limit
 
@@ -491,7 +485,7 @@ The dashboard has an All rooms page (`/`) and, for each room, five pages (`/room
 
 ## Sharp dust sensor
 
-The GP2Y1010AU0F path gives an independent dust voltage and status. The host converts the voltage to an estimated concentration in µg/m³ with Sharp's typical sensitivity and an automatic clean-air baseline. See [wiring, plan, calibration and verification](../design_notes/SHARP_DUST_INTEGRATION.md).
+The GP2Y1010AU0F path gives an independent dust voltage and status. The host converts the voltage to an estimated concentration in µg/m³ with Sharp's typical sensitivity and an automatic clean-air baseline.
 The dust pins are GPIO5 (analog input) and GPIO4 (LED drive). GPIO4 drives the sensor LED directly, and LOW turns it on (measured 25 November 2026). With this polarity in the firmware, the sensor read 892.7 to 1135.0 mV on the board on 25 November 2026. The LED pulse timing is not checked on an oscilloscope.
 
 ## Local alarm
@@ -502,7 +496,7 @@ The sketch reads commands without blocking, at most 64 bytes per loop pass. It d
 
 ## Bosch calibration state
 
-Bosch's BSEC library learns the room's normal air over hours. Its IAQ accuracy goes from 0 to 3. The board keeps this learned state only in RAM, so a reset or a power cut loses it. The laptop keeps a copy in a file (user decision, 20 November 2026). See the [design](../design_notes/superpowers/specs/2026-11-20-bsec-state-on-laptop-design.md).
+Bosch's BSEC library learns the room's normal air over hours. Its IAQ accuracy goes from 0 to 3. The board keeps this learned state only in RAM, so a reset or a power cut loses it. The laptop keeps a copy in a file (user decision, 20 November 2026).
 
 - Save: the board sends its state only at IAQ accuracy 3. It sends the first time accuracy reaches 3 after start, then every 6 hours while accuracy is 3. Six hours is Bosch's standard interval, from Bosch's example sketch `basic_config_state.ino` (`STATE_SAVE_PERIOD`, 360 minutes).
 - File: the monitor writes `<database name>.bsec_state.json` next to the database, for example `room.bsec_state.json` or `room-demo.bsec_state.json`. It writes a temporary file and renames it, so a crash never leaves a half-written file.
@@ -531,8 +525,6 @@ Decision of 15 November 2026. It replaces the earlier rule that gas resistance a
 - Alert text states the measurement, direction, configured limit, value and duration. A breach that has not yet lasted the sustained duration shows as pending. An alert that stops for another reason logs that reason: changed limits, occupancy that is not confirmed or readings that are no longer current.
 - Frames of the camera stay in memory and are never saved.
 - With the BME680 on the bench, the index reached accuracy 3 on 25 November 2026 and shows as current, but it had no meaning while the gas reading was stuck. Since 28 November 2026 the monitor shows it as "Not available: gas sensor fault". See [BME680 gas: decision](#bme680-gas-decision).
-
-See the [design](../design_notes/superpowers/specs/2026-11-15-air-quality-dust-label-design.md).
 
 Patient limits apply to temperature and humidity. Each enabled measurement has a lower and upper limit. One sustained duration applies to all.
 The project supplies no patient limits. The demo example limit applies only to the simulator.

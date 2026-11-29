@@ -12,8 +12,8 @@ new_room_hold_s: 60
 dust:
   upper_limit: no_limit
   hold_s: no_limit
-  # Sharp GP2Y1010AU0F typical sensitivity 0.5 V per 0.1 mg/m3, cited in
-  # report/design_notes/SHARP_DUST_INTEGRATION.md. Typical, unverified against the datasheet on this
+  # Sharp GP2Y1010AU0F data sheet: typical sensitivity 0.5 V per 0.1 mg/m3.
+  # Typical, unverified against the datasheet on this
   # machine, and not a per-unit calibration.
   sensitivity_mv_per_mg_m3: 5000
   # Clean-air baseline: the lowest sensor voltage in this window (at most 7 days).

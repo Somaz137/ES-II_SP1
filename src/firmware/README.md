@@ -1,8 +1,8 @@
 # ESP32-S3 BSEC firmware
 
 **Target:** an ESP32-S3 (QFN56, revision v0.2) with 16 MB quad flash and 8 MB embedded PSRAM, an N16R8-type module. esptool read these facts from the connected board on 17 November 2026. The documents assumed an N8R2 module until then. The board was selected on 15 November 2026. It supersedes the DOIT ESP32 DevKit V1.
-**Status:** the board was flashed on 17 November 2026. The serial link and the alarm protocol were checked without sensors. See the [17 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-17.md). On 20 November 2026 the board, still on firmware `1c74995`, was checked on the bench with the BME680, the dust sensor and the onboard RGB LED. The results are in the [hardware checklist](#hardware-checklist). On 25 November 2026 the board was flashed with `f1a9dee`, then with `49029f2` (dust LED polarity fix and I2C bus restart). With `49029f2`, readings and dust pass on the board. The gas reading fails at the Bosch heater temperature. See the [25 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-25.md). The exact development board model is not identified. The buzzer is not connected. In a monitor run on 25 November the board reached Bosch accuracy 3 and saved its state, but on a stuck gas reading. The I2C bus restart recovered the BME680 once and failed the second time.
-The 8 November build for the DOIT board is history. See the [8 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-08.md).
+**Status:** the board was flashed on 17 November 2026. The serial link and the alarm protocol were checked without sensors. On 20 November 2026 the board, still on firmware `1c74995`, was checked on the bench with the BME680, the dust sensor and the onboard RGB LED. The results are in the [hardware checklist](#hardware-checklist). On 25 November 2026 the board was flashed with `f1a9dee`, then with `49029f2` (dust LED polarity fix and I2C bus restart). With `49029f2`, readings and dust pass on the board. The gas reading fails at the Bosch heater temperature. The exact development board model is not identified. The buzzer is not connected. In a monitor run on 25 November the board reached Bosch accuracy 3 and saved its state, but on a stuck gas reading. The I2C bus restart recovered the BME680 once and failed the second time.
+The 8 November build for the DOIT board is history.
 
 This source prepares BSEC low-power acquisition every three seconds, experimental Sharp dust acquisition, a local LED and buzzer alarm, and the BSEC state save and restore through the laptop.
 It does not establish a working hardware integration.
@@ -38,12 +38,11 @@ The user decided these pins. They are not checked against the physical board. On
 | BME680 SDA | GPIO9 | ROOM_I2C_SDA_PIN | Changed from GPIO8 on 29 November 2026 to match the wiring (I2C scan). |
 | BME680 SCL | GPIO8 | ROOM_I2C_SCL_PIN | Changed from GPIO9 on 29 November 2026 to match the wiring (I2C scan). |
 | Dust analog input (Vo through 2:1 divider) | GPIO5 | ROOM_DUST_ADC_PIN | ADC1 channel 4 |
-| Dust LED drive (sensor pin 3, wired directly) | GPIO4 | ROOM_DUST_LED_PIN | LOW turns the sensor LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW` sets the polarity: `true` for this direct wiring, `false` for the NPN driver of [the dust integration guide](../../report/design_notes/SHARP_DUST_INTEGRATION.md). Push-pull output; off is HIGH (3.3 V) |
+| Dust LED drive (sensor pin 3, wired directly) | GPIO4 | ROOM_DUST_LED_PIN | LOW turns the sensor LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW` sets the polarity: `true` for this direct wiring, `false` for the NPN driver. Push-pull output; off is HIGH (3.3 V) |
 | Alarm LED (red 5 mm, GPIO10 to 220 ohm to LED anode, cathode to GND) | GPIO10 | ROOM_ALARM_LED_PIN | Active high: HIGH lights it (about 6 mA at 3.3 V). `ROOM_ALARM_LED_ACTIVE_HIGH` sets the polarity. User decision 29 November 2026; not yet checked on the bench |
 | Buzzer module signal (HW-508) | GPIO13 | ROOM_BUZZER_PIN | Connected 29 November 2026. PWM tone at ROOM_BUZZER_TONE_HZ (1700 Hz), 50 % duty |
 
 Connect all grounds together. Use the breakout documentation to identify the BME680 power terminal.
-The dust circuit is in [SHARP_DUST_INTEGRATION.md](../../report/design_notes/SHARP_DUST_INTEGRATION.md).
 
 The alarm LED is a red 5 mm LED on GPIO10, driven through a 220 ohm resistor (CR-9, 29 November 2026). The onboard RGB LED is not used and stays off. The Jetson move will need a transistor, because the Jetson pins give less current.
 
@@ -81,9 +80,9 @@ In Arduino IDE, select **ESP32S3 Dev Module** and set Flash Size "16MB (128Mb)",
 
 ## Hardware checklist
 
-The board was flashed on 17 November 2026 with nothing wired to it. The serial link and the alarm replies were checked. See the [17 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-17.md).
+The board was flashed on 17 November 2026 with nothing wired to it. The serial link and the alarm replies were checked.
 On 20 November 2026 the board was checked on the bench with the BME680, the dust sensor and the onboard RGB LED. It still ran firmware `1c74995`, from before the BSEC state save. The cable was in the CH343 USB port (`1a86:55d3`, `/dev/ttyACM0`). The results are recorded against the items below.
-On 25 November 2026 the checks ran again with `src/tools/sensor_check.py`, a dust and BME680 diagnostic and a BME680 heater sweep, then with firmware `49029f2`. The results are recorded against the items below, after the 20 November results. See the [25 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-25.md).
+On 25 November 2026 the checks ran again with `src/tools/sensor_check.py`, a dust and BME680 diagnostic and a BME680 heater sweep, then with firmware `49029f2`. The results are recorded against the items below, after the 20 November results.
 Items marked partly done say what is still open. All other items are still to do.
 
 Before wiring the board:
@@ -93,7 +92,7 @@ Before wiring the board:
 3. Check that no wire goes to a strapping pin (GPIO0, GPIO3, GPIO45, GPIO46). Check that nothing pulls these pins at reset.
 4. Done on 17 November 2026: the laptop uses the CH343 USB-UART bridge (USB 1a86:55d3), Linux port `/dev/ttyACM0`, `CDCOnBoot=default`.
 5. Buzzer: an HW-508 module on GPIO13, connected 29 November 2026. It needs a 1700 Hz PWM tone (user). Still open: check the module's supply voltage and that its signal input is safe at 3.3 V.
-6. Check the BME680 breakout supply (3.3 V) and its I2C address pin (0x76 or 0x77). Partly done on 25 November 2026: the I2C scan found only 0x76, chip id 0x61, variant 0. The supply voltage under heater load is not measured. 29 November 2026: the scan found 0x76 only with SDA on GPIO9 and SCL on GPIO8, so the pins changed. The link was not reliable the same day (reads passed, then failed a few minutes later). See the [29 November verification record](../../report/reference_files/LINUX_VERIFICATION_2026-11-29.md).
+6. Check the BME680 breakout supply (3.3 V) and its I2C address pin (0x76 or 0x77). Partly done on 25 November 2026: the I2C scan found only 0x76, chip id 0x61, variant 0. The supply voltage under heater load is not measured. 29 November 2026: the scan found 0x76 only with SDA on GPIO9 and SCL on GPIO8, so the pins changed. The link was not reliable the same day (reads passed, then failed a few minutes later).
 7. Measure the dust divider with a meter. Check that the ADC pin never sees more than about 3.1 V.
 8. Dust disconnect: the host applies a floor rule (decided and implemented on the host on 20 November 2026). A dust voltage below `dust.disconnected_below_mv` (default 100 mV, sensor side), a 0 mV reading, or the board's `dust_input_at_zero` report all count as "no reading". After `sensor_error_timeout_s` (120 s) with no reading at or above the floor, the dust status is `not_connected` and the dust fault is on. Not yet checked on the bench: with the 2:1 divider wired and no sensor, confirm that the input reads below 100 mV (on 17 November, with nothing wired, the floating input read about 870 to 930 mV) and that a connected sensor reads above it. See after-flashing item 9 for the 20 November result.
 
@@ -102,7 +101,7 @@ After flashing:
 1. Partly done on 17 November 2026: the first firmware line after reset was `{"type":"alarm","state":0}`. Still open: check that the LED and buzzer are off. Not done on 20 November 2026: the start-up line after a reset-button press (the window was missed). Not done on 25 November 2026: each upload reset the board before the tool opened the port, so the start-up lines were not captured.
 2. Partly done on 17 November 2026: `ALARM,0`, `ALARM,1`, `ALARM,2` and `ALARM,0` each got the matching reply in about 10 ms, and `ALARM,9` got none. Pass on 20 November 2026: `ALARM,0`, `ALARM,1` and `ALARM,2` replied in about 10 ms, `ALARM,9` got no reply, and the onboard RGB LED was off or white as commanded. 29 November 2026, with the HW-508 buzzer on GPIO13 and the 1700 Hz tone: `ALARM,2` and `ALARM,0` got the matching replies. Still open: a person must hear the tone at level 2 and silence at levels 0 and 1.
 3. Check BME680 readings every three seconds, their units and the address in use. Partly done on 20 November 2026: temperature, humidity and pressure came every 3.000 s with plausible values. Gas: SUSPECT. `gas_ohms` was 12917166.00 in every reading for about 15 minutes. Inference, not measured: by the BME68x formula this value is a raw gas ADC of 0 at range 0 with the valid bits still set, so the gas part may be faulty or not genuine. The IAQ values are then not meaningful. Still open then: the address in use and the 10-minute gas run.
-   25 November 2026: before the flash, the old firmware gave no reading in 120 s (40 × `bsec_measurement_unavailable`, `sensor_code` -2). Readings PASS with `f1a9dee` and `49029f2` (58 readings in 180 s, mean interval 3.0 s, no sensor errors). Address 0x76 (diagnostic). Gas FAIL: 55 of 58 readings at 12917166.00 ohm with both firmware versions. A heater sweep without BSEC found the cause: the gas reading is real at 200 to 260 °C. It fails in most readings at 280 and 300 °C and in all readings at 320 °C (gas ADC 0), at every heater time tried. The Bosch configuration heats to about 320 °C (inference), so the Bosch index cannot work with this module as it is. The fix is an open decision: see the [BME680 gas heater decision record](../../report/design_notes/superpowers/specs/2026-11-25-bme680-gas-heater-decision.md).
+   25 November 2026: before the flash, the old firmware gave no reading in 120 s (40 × `bsec_measurement_unavailable`, `sensor_code` -2). Readings PASS with `f1a9dee` and `49029f2` (58 readings in 180 s, mean interval 3.0 s, no sensor errors). Address 0x76 (diagnostic). Gas FAIL: 55 of 58 readings at 12917166.00 ohm with both firmware versions. A heater sweep without BSEC found the cause: the gas reading is real at 200 to 260 °C. It fails in most readings at 280 and 300 °C and in all readings at 320 °C (gas ADC 0), at every heater time tried. The Bosch configuration heats to about 320 °C (inference), so the Bosch index cannot work with this module as it is. The fix is an open decision.
 4. Check the dust LED pulse width (0.32 ms), the sampling point (0.28 ms) and the 10 ms period on an oscilloscope. Check the accepted and rejected sample counts.
 5. Done on 20 November 2026: opening the CH343 serial port does not reset the board.
 6. With native USB: check what happens to readings when the laptop stops reading the port.
@@ -147,7 +146,7 @@ On 25 November 2026 the tool ran on the old firmware, after the flash of `f1a9de
 
 ## Local alarm
 
-The host sends `ALARM,0` (LED and buzzer off), `ALARM,1` (LED only) or `ALARM,2` (LED and buzzer). See the [local alarm design](../../report/design_notes/superpowers/specs/2026-11-15-local-alarm-design.md) and the [port design](../../report/design_notes/superpowers/specs/2026-11-15-esp32-s3-port-design.md).
+The host sends `ALARM,0` (LED and buzzer off), `ALARM,1` (LED only) or `ALARM,2` (LED and buzzer).
 
 - `setup()` sets both outputs to level 0 before `Serial.begin`, the dust task and the BME680 start-up.
 - `setup()` prints `{"type":"alarm","state":0}` once after `Serial.begin`. With native USB this line can be lost if the laptop has not opened the port yet. The host repeats its command at every fault check.
@@ -213,7 +212,7 @@ The BSEC calibration state is also kept on the laptop. See [BSEC state on the la
 
 ## BSEC state on the laptop
 
-Bosch's BSEC library keeps its learned calibration state in RAM. A reset or power cut loses it. The laptop keeps a copy (user decision, 20 November 2026). See the [design](../../report/design_notes/superpowers/specs/2026-11-20-bsec-state-on-laptop-design.md). Compiled and host-tested on 20 November 2026. On the board since 25 November 2026 (`f1a9dee`, then `49029f2`). On 25 November the board reached accuracy 3 and saved its state at 02:41:50, on a stuck gas reading. The RAM restore after a bus restart worked once. A restore from the laptop file after a board start is not checked.
+Bosch's BSEC library keeps its learned calibration state in RAM. A reset or power cut loses it. The laptop keeps a copy (user decision, 20 November 2026). Compiled and host-tested on 20 November 2026. On the board since 25 November 2026 (`f1a9dee`, then `49029f2`). On 25 November the board reached accuracy 3 and saved its state at 02:41:50, on a stuck gas reading. The RAM restore after a bus restart worked once. A restore from the laptop file after a board start is not checked.
 
 Restore at start. In `startRoomSensor()` (called by `setup()`, and by a bus restart when no RAM copy of the state is held), after `setConfig` and before `updateSubscription` (the order of Bosch's example `basic_config_state.ino`), the board prints:
 
@@ -311,4 +310,4 @@ No dashboard, occupancy logic or environmental thresholds exist in this sketch. 
 
 ## Sharp dust sensor extension
 
-The experimental GP2Y1010AU0F path adds independent dust voltage and status. See [wiring, plan, calibration and verification](../../report/design_notes/SHARP_DUST_INTEGRATION.md). It compiles for the ESP32-S3. Hardware timing remains pending.
+The experimental GP2Y1010AU0F path adds independent dust voltage and status. It compiles for the ESP32-S3. Hardware timing remains pending.

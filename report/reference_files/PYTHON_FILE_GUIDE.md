@@ -8,7 +8,7 @@ The six newest application files and three newest test files are on branch `feat
 They are verified only with automated tests and the simulator.
 The local alarm added `alarm.py`, `tests/test_alarm.py` and `tests/test_alarm_link.py` on branch `feature/local-alarm`. It is also verified only with tests and the simulator.
 The air-quality and dust-estimate step added `air_quality.py`, `tests/test_air_quality.py` and `tests/test_system_limits.py` on branch `feature/air-quality-dust-label`. It is verified only with tests and the simulator.
-The BSEC state save added `bsec_state_store.py` and `tests/test_bsec_state.py` on branch `feature/bsec-state` (20 November 2026). It is verified with tests and the simulator. The firmware side is compiled and host-tested. On the board (25 November 2026) it reached accuracy 3 and saved its state, but on a stuck gas reading. A restore from the laptop file after a board start is not checked. See the [25 November verification record](LINUX_VERIFICATION_2026-11-25.md).
+The BSEC state save added `bsec_state_store.py` and `tests/test_bsec_state.py` on branch `feature/bsec-state` (20 November 2026). It is verified with tests and the simulator. The firmware side is compiled and host-tested. On the board (25 November 2026) it reached accuracy 3 and saved its state, but on a stuck gas reading. A restore from the laptop file after a board start is not checked.
 The sensor check tool added `tools/sensor_check.py` and `tests/test_sensor_check.py` (25 November 2026). It ran on the board on 25 November 2026.
 The occupancy work on branch `feature/occupancy` (27 November 2026, not yet merged to `main`) added `person_detector.py`, `occupancy_rule.py`, `occupancy_override.py`, `tools/get_person_model.py`, `tools/occupancy_bench.py`, `tools/mediapipe_person.py` and five test files. It also changed `occupancy.py`. On that branch the main folder has 25 application Python files, `tools/` has six, and `tests/` has 29 Python files.
 
@@ -149,8 +149,6 @@ On 27 November the occupancy work added five test files (49 cases) and changed e
 | `tests/fixtures/bsec_reading.json` | Supplies an example reading for tests. It is not a physical measurement. |
 | `README.md` | Gives the project entry point and current status. |
 | `reference_files/` | Stores the manual reference, project plan, handoff, comparisons, and verification records. |
-| `docs/superpowers/` | Stores detailed component designs and implementation checklists. |
-| `docs/SHARP_DUST_INTEGRATION.md` | Describes dust wiring, the estimate and baseline, and checks. |
 
 ## Effect of the merge
 
@@ -169,5 +167,5 @@ python3 -m pytest
 ```
 
 The original eleven test files contain the original 301 cases and 48 new timing-settings cases.
-On 15 November 2026 the full suite reported 401 passed after the dashboard data contract, and 461 passed after the local alarm host side. See the [15 November verification record](LINUX_VERIFICATION_2026-11-15.md).
+On 15 November 2026 the full suite reported 401 passed after the dashboard data contract, and 461 passed after the local alarm host side.
 Hardware operation requires separate physical checks.

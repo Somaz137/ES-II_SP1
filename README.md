@@ -146,5 +146,4 @@ The patient limits (temperature and humidity) are not in these files. A nurse se
 | [report/reference_files/SYSTEM_REFERENCE.md](report/reference_files/SYSTEM_REFERENCE.md) | The full technical description: every file, every rule, the hardware results. |
 | [report/reference_files/PYTHON_FILE_GUIDE.md](report/reference_files/PYTHON_FILE_GUIDE.md) | What each Python file and test does. |
 | [src/firmware/README.md](src/firmware/README.md) | The board sketch, the build commands and the hardware checklist. |
-| `report/reference_files/LINUX_VERIFICATION_*.md` | The dated bench and software verification records. |
 | [demo/](demo/), [data/](data/), [presentation/](presentation/) | Screenshots, sample data and the slide outline. |

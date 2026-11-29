@@ -17,8 +17,8 @@ constexpr int ROOM_I2C_SCL_PIN = 8;
 constexpr int ROOM_DUST_ADC_PIN = 5;    // ADC1 channel 4.
 constexpr int ROOM_DUST_LED_PIN = 4;    // Drives sensor pin 3 (LED); see below.
 // Measured 25 November 2026: GPIO4 drives sensor pin 3 directly, so the LED is
-// on when GPIO4 is LOW. Set false for the NPN low-side driver of
-// report/design_notes/SHARP_DUST_INTEGRATION.md (LED on when GPIO4 is HIGH).
+// on when GPIO4 is LOW. Set false for the NPN low-side driver
+// (LED on when GPIO4 is HIGH).
 constexpr bool ROOM_DUST_LED_ACTIVE_LOW = true;
 // Alarm LED: red 5 mm LED on GPIO10 through 220 ohm, anode on the pin, active high
 // (user, 29 November 2026). The onboard RGB LED is not used and stays off.
