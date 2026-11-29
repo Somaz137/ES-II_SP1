@@ -374,3 +374,16 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain-table { width: 100%; border-collapse: collapse; }
 .plain-table th, .plain-table td { text-align: left; padding: 8px 12px 8px 0; border-top: 1px solid var(--hair); vertical-align: middle; }
 .inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Patient limits rows: a range (two fields) or "No limit". Without script both fields stay and the buttons are hidden. */
+.lrow { display: contents; }
+.lnolimit, .lbtn { display: none; }
+.lnolimit .small { margin-left: 6px; }
+.js-on .lrow[data-state="range"] .lbtn-remove, .js-on .lrow[data-state="nolimit"] .lbtn-add { display: inline-flex; }
+.js-on .lrow[data-state="nolimit"] .lnolimit { display: block; grid-column: 2 / span 2; }
+.js-on .lrow[data-state="nolimit"] .lcell { display: none; }
+#confirm-remove { max-width: 28rem; border: 1px solid var(--hair); border-radius: 12px; padding: var(--s20); }
+#confirm-remove::backdrop { background: rgba(0, 0, 0, .4); }
+@media (max-width: 640px) {
+  .js-on .lrow[data-state="nolimit"] .lnolimit { grid-column: 1 / -1; }
+}

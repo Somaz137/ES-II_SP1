@@ -623,7 +623,7 @@ function wireLimitsForm() {
       const low = form.elements[key + "_low"], high = form.elements[key + "_high"];
       const name = SHORT[key], messages = [];
       const a = low.value.trim(), b = high.value.trim();
-      if (a || b) {
+      if (rowState(key) === "range" && (a || b)) {
         if (!a || !b) messages.push(`Enter both ${name} limits, or leave both blank.`);
         else {
           if (!number(a)) messages.push(`${name} lower limit must be a finite number.`);
@@ -640,9 +640,48 @@ function wireLimitsForm() {
       Number(text) <= 0 ? ["The sustained duration must be positive."] : [];
     show("hold_s-error", holdMessages, [hold]);
     if (holdMessages.length && !firstBad) firstBad = hold;
-    if (firstBad) { event.preventDefault(); firstBad.focus(); }
+    if (firstBad) { event.preventDefault(); firstBad.focus(); return; }
+    askBeforeRemoving(form, event);
   });
+  wireLimitRows(form);
 }
+
+// ---------- limit rows ----------
+// "Remove limit" and "Add limit" only change the row on the page. Nothing is sent until "Save limits",
+// and a save that takes a limit away asks first. Without script, blank fields still switch a limit off.
+const rowOf = key => document.querySelector(`[data-limit-row="${key}"]`);
+const rowState = key => rowOf(key)?.dataset.state || "range";
+function setRowState(key, state) {
+  const row = rowOf(key);
+  row.dataset.state = state;
+  // The "_removed" field is sent only for a row in the No limit state.
+  row.querySelector(`input[name="${key}_removed"]`).disabled = state !== "nolimit";
+}
+function wireLimitRows(form) {
+  document.body.classList.add("js-on");
+  for (const key of PATIENT) setRowState(key, rowState(key));
+  for (const button of form.querySelectorAll("[data-remove-limit]"))
+    button.addEventListener("click", () => setRowState(button.dataset.removeLimit, "nolimit"));
+  for (const button of form.querySelectorAll("[data-add-limit]"))
+    button.addEventListener("click", () => {
+      const key = button.dataset.addLimit;
+      setRowState(key, "range");
+      form.elements[key + "_low"].focus();
+    });
+}
+let removeConfirmed = false;
+function askBeforeRemoving(form, event) {
+  // Only a limit that is in force now (data-had) needs the question; adding or keeping one does not.
+  const removing = PATIENT.filter(key => rowState(key) === "nolimit" && rowOf(key).dataset.had === "1");
+  const dialog = $("confirm-remove");
+  if (!removing.length || removeConfirmed || !dialog || !dialog.showModal) return;
+  event.preventDefault();
+  for (const text of dialog.querySelectorAll("[data-remove-text]")) text.hidden = !removing.includes(text.dataset.removeText);
+  $("confirm-remove-yes").onclick = () => { removeConfirmed = true; dialog.close(); form.requestSubmit(); };
+  $("confirm-remove-no").onclick = () => dialog.close();
+  dialog.showModal();
+}
+
 
 // ---------- system ----------
 function pathRow(key, tone, state, when, detail) {

@@ -2,7 +2,7 @@
 {% block content %}
 <section class="card limits-form" aria-labelledby="limits-title">
   <h2 id="limits-title">Limits for this patient</h2>
-  <p class="help">An alert is raised when a value stays outside its limits for the sustained time while the room is occupied. Leave both limits blank to switch a measurement off.</p>
+  <p class="help">An alert is raised when a value stays outside its limits for the sustained time while the room is occupied. Press Remove limit to switch a measurement off. The change is made only when you press Save limits.</p>
   {% if error %}<div class="form-error" role="alert"><p><strong>The limits were not saved.</strong> {{ error }}</p></div>{% endif %}
   <form method="post" action="{{ url_for('profile', room_id=room.id) }}" id="profile-form" novalidate>
     <input type="hidden" name="next" value="/limits">
@@ -19,15 +19,21 @@
       <span class="lh" aria-hidden="true">Measurement</span><span class="lh" aria-hidden="true">Lower limit</span><span class="lh" aria-hidden="true">Upper limit</span><span class="lh" aria-hidden="true">Now</span>
       {% for key, (name, unit) in metrics.items() %}
       {% set bad = field_errors.get(key) %}
+      <div class="lrow" data-limit-row="{{ key }}" data-state="{{ states[key] }}" data-had="{{ 1 if had[key] else 0 }}" data-name="{{ name }}">
       <span class="lm" id="{{ key }}-name">{{ name }} ({{ unit }})</span>
+      <span class="lnolimit"><strong>No limit</strong><span class="small"> No {{ name | lower }} alerts are raised.</span></span>
       <label class="lcell"><span class="lcell-lab">Lower limit</span>
         <input name="{{ key }}_low" value="{{ fields[key ~ '_low'] }}" type="text" inputmode="decimal" autocomplete="off"
                aria-label="{{ name }} lower limit"{% if bad %} aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}></label>
       <label class="lcell"><span class="lcell-lab">Upper limit</span>
         <input name="{{ key }}_high" value="{{ fields[key ~ '_high'] }}" type="text" inputmode="decimal" autocomplete="off"
                aria-label="{{ name }} upper limit"{% if bad %} aria-invalid="true" aria-describedby="{{ key }}-error"{% endif %}></label>
-      <span class="lnow"><span class="lnow-val" id="{{ key }}-now">—</span><span class="chip" data-tone="none" id="{{ key }}-now-chip">no reading</span></span>
+      <span class="lnow"><span class="lnow-val" id="{{ key }}-now">—</span><span class="chip" data-tone="none" id="{{ key }}-now-chip">no reading</span>
+        <input type="hidden" name="{{ key }}_removed" value="1" disabled>
+        <button type="button" class="btn btn-sm lbtn lbtn-remove" data-remove-limit="{{ key }}"{% if locked %} disabled{% endif %}>Remove limit</button>
+        <button type="button" class="btn btn-sm lbtn lbtn-add" data-add-limit="{{ key }}"{% if locked %} disabled{% endif %}>Add limit</button></span>
       <p class="field-error lerr" id="{{ key }}-error"{% if not bad %} hidden{% endif %}>{{ bad | join(" ") if bad }}</p>
+      </div>
       {% endfor %}
     </div>
     <div class="field">
@@ -69,4 +75,12 @@
     {% endfor %}
   </section>
 </div>
+<dialog id="confirm-remove" aria-labelledby="confirm-remove-title">
+  <h2 id="confirm-remove-title">Remove a limit?</h2>
+  {% for key, (name, unit) in metrics.items() %}<p data-remove-text="{{ key }}" hidden>Remove the {{ name | lower }} limit? No {{ name | lower }} alerts will be raised.</p>{% endfor %}
+  <div class="acts">
+    <button type="button" class="btn btn-red" id="confirm-remove-yes">Remove limit and save</button>
+    <button type="button" class="btn btn-text" id="confirm-remove-no">Keep the limit</button>
+  </div>
+</dialog>
 {% endblock %}

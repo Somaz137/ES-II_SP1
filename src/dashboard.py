@@ -139,6 +139,8 @@ def parse_profile_form(form):
         fields.setdefault(field, []).append(message)
 
     for metric, (name, _) in METRICS.items():
+        if form.get(metric + "_removed") == "1":  # "Remove limit" was pressed: no limit, whatever the fields hold
+            continue
         low = form.get(metric + "_low", "").strip()
         high = form.get(metric + "_high", "").strip()
         if not low and not high:
@@ -492,7 +494,13 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             fields[metric + "_low"], fields[metric + "_high"] = saved["limits"].get(metric, ["", ""])
         if form is not None:
             fields = {key: form.get(key, "") for key in fields}
-        return render_page("limits", room, store, fields=fields, error=error or profile_error,
+        # A row is in the "No limit" state when it was removed on the page or both fields are blank.
+        states = {metric: "nolimit" if (form is not None and form.get(metric + "_removed") == "1")
+                  or not (str(fields[metric + "_low"]).strip() or str(fields[metric + "_high"]).strip())
+                  else "range" for metric in METRICS}
+        had = {metric: metric in saved["limits"] for metric in METRICS}  # a limit is in force now: removing it needs a confirmation
+        return render_page("limits", room, store, fields=fields, states=states, had=had,
+                           error=error or profile_error,
                            field_errors=field_errors or {}, label_max=LABEL_MAX,
                            changed_at=last_profile_change(store), in_force=in_force(profile))
 

@@ -949,3 +949,107 @@ def test_preview_frees_the_camera_when_the_page_closes(rooms_admin):
     assert client.get("/rooms/preview", query_string={"camera": CAM_B}).status_code == 409
     response.close()
     assert client.get("/rooms/preview", query_string={"camera": CAM_B}).status_code == 200
+
+
+# ---------- Remove limit and Add limit (CR-22) ----------
+
+FULL = {"temp_c_low": "20", "temp_c_high": "25", "humidity_pct_low": "50", "humidity_pct_high": "60", "hold_s": "9"}
+
+
+def limits_app(tmp_path):
+    from dashboard import create_app
+
+    path = tmp_path / "room.sqlite3"
+    client = create_app(path).test_client()
+    assert client.post("/room/1/profile", data=FULL).status_code == 303
+    return client, RoomStore(path)
+
+
+def test_remove_limit_saves_no_limit(tmp_path):
+    pytest.importorskip("flask")
+    client, store = limits_app(tmp_path)
+    # the page sends the typed values too (the fields stay for "Add limit"); the removed flag wins
+    assert client.post("/room/1/profile", data={**FULL, "humidity_pct_removed": "1"}).status_code == 303
+    assert store.load_profile()["limits"] == {"temp_c": [20, 25]}
+    assert "humidity_pct: no_limit" in store.profile_path.read_text()
+    assert client.post("/room/1/profile", data={**FULL, "humidity_pct_removed": "1",
+                                                "temp_c_removed": "1"}).status_code == 303
+    assert store.load_profile()["limits"] == {}
+
+
+def test_remove_limit_writes_event_per_metric(tmp_path):
+    pytest.importorskip("flask")
+    client, store = limits_app(tmp_path)
+    client.post("/room/1/profile", data={**FULL, "humidity_pct_removed": "1", "temp_c_removed": "1"})
+    removed = [e["message"] for e in store.events() if e["kind"] == "limit_removed"]
+    assert sorted(removed) == ["Humidity limit removed (was 50–60 %) by local.",
+                               "Temperature limit removed (was 20–25 °C) by local."]
+    # nothing was removed when the row had no limit before, or when it is kept
+    client.post("/room/1/profile", data={**FULL, "humidity_pct_removed": "1"})
+    client.post("/room/1/profile", data=FULL)
+    assert len([e for e in store.events() if e["kind"] == "limit_removed"]) == 2
+
+
+def test_viewer_cannot_remove_limit(tmp_path):
+    pytest.importorskip("flask")
+    from dashboard import create_app
+    from users import UserStore
+
+    users = UserStore(tmp_path / "u.yaml")
+    users.add("sara", "admin", "12345678")
+    users.add("vera", "viewer", "33333333")
+    path = tmp_path / "room.sqlite3"
+    store = RoomStore(path)
+    store.save_profile({"limits": {"temp_c": [20, 25]}, "hold_s": 9})
+    client = create_app(path, online=True, secret={"secret_key": "k" * 40}, users=users).test_client()
+    base = "https://x.trycloudflare.com"
+    page = client.get("/signin", base_url=base).get_data(as_text=True)
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    client.post("/signin", data={"name": "vera", "pin": "33333333", "csrf_token": token}, base_url=base)
+    response = client.post("/room/1/profile", data={**FULL, "temp_c_removed": "1", "csrf_token": token}, base_url=base)
+    assert response.status_code == 403
+    assert store.load_profile()["limits"] == {"temp_c": [20, 25]}
+    page = client.get("/room/1/limits", base_url=base).get_data(as_text=True)
+    assert re.search(r'<button[^>]*data-remove-limit[^>]*disabled', page)
+
+
+def limits_page(tmp_path):
+    client, _ = limits_app(tmp_path)
+    return client.get("/room/1/limits").get_data(as_text=True)
+
+
+def test_each_row_has_a_range_state_and_a_no_limit_state(tmp_path):
+    pytest.importorskip("flask")
+    client, store = limits_app(tmp_path)
+    client.post("/room/1/profile", data={**FULL, "humidity_pct_removed": "1"})
+    page = client.get("/room/1/limits").get_data(as_text=True)
+    temp = re.search(r'<div class="lrow"[^>]*data-limit-row="temp_c"[^>]*>', page).group(0)
+    humidity = re.search(r'<div class="lrow"[^>]*data-limit-row="humidity_pct"[^>]*>', page).group(0)
+    assert 'data-state="range"' in temp and 'data-state="nolimit"' in humidity
+    assert page.count("Remove limit") >= 2 and page.count("Add limit") >= 2 and "No limit" in page
+    # the removed flag is not sent unless the script turns it on: without script, blank fields still work
+    assert re.search(r'<input type="hidden" name="temp_c_removed" value="1" disabled>', page)
+
+
+def test_remove_without_save_changes_nothing(tmp_path):
+    """Page logic: the Remove button only changes the row on the page. It sends no request."""
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/static/room.js").read_text()
+    start = source.index("// ---------- limit rows")
+    handler = source[start:source.index("// ---------- system ----------")]
+    assert "fetch(" not in handler and ".submit(" not in handler.replace("requestSubmit", "")
+    assert "_removed" in handler and "data-remove-limit" in (Path(__file__).resolve().parents[1]
+                                                            / "src/templates/limits.html").read_text()
+
+
+def test_confirmation_markup_before_removing_save(tmp_path):
+    pytest.importorskip("flask")
+    page = limits_page(tmp_path)
+    dialog = re.search(r'<dialog id="confirm-remove".*?</dialog>', page, re.S).group(0)
+    assert "Remove the humidity limit? No humidity alerts will be raised." in dialog
+    assert "Remove the temperature limit? No temperature alerts will be raised." in dialog
+    assert "Remove limit and save" in dialog and "Keep the limit" in dialog
+    assert re.search(r'<form[^>]*id="profile-form"', page)
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "src/static/room.js").read_text()
+    assert "confirm-remove" in source and "showModal" in source
