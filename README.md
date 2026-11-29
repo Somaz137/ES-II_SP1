@@ -309,6 +309,17 @@ The patient limits (temperature and humidity) are not in these files. A nurse se
 - The BME680 gas element of the test board is faulty, so the Bosch air quality index is not used. The air quality index on the dashboard is computed from the dust sensor reading with the US EPA PM2.5 table. The Sharp sensor is not a true PM2.5 sensor, so treat the value as a rough estimate.
 - A patient fully under a blanket is not detected by the camera. A caregiver sets "Occupied" by hand.
 - Open hardware steps (29 November 2026): the firmware with the alarm LED (GPIO10), the I2C bus reset and the thin-firmware changes is compiled and host-tested. It is not yet flashed or bench-tested. The systemd install is not yet done on the laptop. The first admin user is not yet created.
+- A Sharp dust sensor that is not connected can read 870 to 930 mV. This looks like a working sensor, and the system cannot detect it.
+- The dust value needs 5 minutes of readings at the first start before it shows. An outage longer than 30 minutes starts the dust baseline again. If a different dust sensor is put in within 30 minutes, the old baseline stays, and the dust value can be wrong for up to 24 hours. There is no "reset baseline" button.
+- The Bosch calibration is lost when the board loses power, unless it reached accuracy 3 and was saved on the computer.
+- The camera cannot tell the patient from a visitor. Any person in view counts.
+- A room without a camera needs a manual "Occupied" setting. Without it, no limit alert can start.
+- The boards connect only by USB cable. There is no Wi-Fi, so the distance to a room is limited by the cable length.
+- There is no Jetson test yet. Only the Ubuntu laptop was tested.
+- The online link changes each time the dashboard starts with `--online` (free Cloudflare quick tunnel). It needs internet access and `cloudflared`.
+- Start at boot and restart after a crash (systemd, `src/deploy/systemd/`) are prepared but not installed. A person starts the monitor and the dashboard by hand.
+- The ready-built firmware in `src/firmware/bin/` must be built again after each change to the firmware code.
+- The firmware contains Bosch's BSEC library. Its licence may limit sharing the built firmware files publicly.
 - The full list is in the [report](report/report.md#8-limitations-and-ethics).
 
 ## Credits
