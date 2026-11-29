@@ -22,6 +22,16 @@ dust:
   # missing sensor reads near 0 V; a working one reads about 900 mV in clean air. With no
   # reading at or above it for sensor_error_timeout_s, the dust sensor is "not connected".
   disconnected_below_mv: 100
+# When a limit alert ends. Both rules must pass: the value is a margin inside the limit (above 26.0
+# with margin 0.5 ends only at 25.5 or less), and it stays there for clear_s, counted from the first
+# to the latest reading inside the margin (6 s is 3 readings in a row at 3 s). A value between the
+# margin and the limit starts the count again. dust_pct is a percent of the dust limit.
+limit_clear:
+  margin:
+    temp_c: 0.3
+    humidity_pct: 2.0
+    dust_pct: 10
+  clear_s: 6
 # Air quality index from the dust estimate. The BME680 gas part is faulty, so the Bosch index
 # is not used. The index is a PM2.5 index; the dust estimate is a rough estimate of PM2.5.
 # Source (copied 2026-11-29 from the official PDF): U.S. EPA, "Technical Assistance Document

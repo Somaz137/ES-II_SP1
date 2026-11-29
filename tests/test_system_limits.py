@@ -181,15 +181,15 @@ def test_dust_gap_over_baseline_gap_s_resets_the_baseline(tmp_path):
     assert room.step(70, reading(), dust_mv=930)["dust_ugm3"]["state"] == "establishing_baseline"
 
 
-def test_limit_check_still_resets_after_a_gap_over_the_reading_limit(tmp_path):
+def test_a_gap_over_the_reading_limit_keeps_the_alert_and_restarts_the_clear_count(tmp_path):
     room = Room(tmp_path, system(dust=(100, 3), min_s=3))
     room.step(0, reading(), dust_mv=920)
     room.step(3, reading(), dust_mv=920)
     room.step(6, reading(), dust_mv=1600)
     assert room.step(9, reading(), dust_mv=1600)["limit_alerts"]
-    status = room.step(20, reading(), dust_mv=1600)  # 11 s gap: the baseline stays, the alert ends
-    assert room.kinds().count("limit_reset_reading") == 1
-    assert status["dust_ugm3"]["state"] == "current" and status["limit_alerts"] == []
+    status = room.step(20, reading(), dust_mv=1600)  # 11 s gap: the baseline stays, the alert stays (CR-3)
+    assert room.kinds().count("limit_reset_reading") == 0
+    assert status["dust_ugm3"]["state"] == "current" and len(status["limit_alerts"]) == 1
 
 
 def test_stale_dust_record_is_not_current(tmp_path):
@@ -223,14 +223,13 @@ def test_sustained_dust_breach_alerts_and_sounds_the_buzzer(tmp_path):
                                   "the configured limit of 100 µg/m³.") for message in room.messages())
 
 
-def test_dust_alert_stops_when_dust_records_stop(tmp_path):
+def test_dust_alert_stays_when_dust_records_stop(tmp_path):
     room = Room(tmp_path, system(dust=(100, 3), min_s=3))
     room.step(0, reading(), dust_mv=920)
     room.step(3, reading(), dust_mv=1600)
     assert room.step(6, reading(), dust_mv=1600)["limit_alerts"]
     status = room.step(17, reading())
-    assert status["limit_alerts"] == [] and room.kinds()[0] == "limit_reset_reading"
-    assert "because dust readings are not current" in room.messages()[0]
+    assert len(status["limit_alerts"]) == 1 and room.kinds() == ["limit_alert"]
     assert status["dust_ugm3"]["check"]["reason"] == "reading_not_current"
 
 

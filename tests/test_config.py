@@ -62,6 +62,7 @@ def test_loads_independent_values_from_yaml(tmp_path):
     assert load_alert_settings(path) == {
         "communication_timeout_s": 45,
         "sensor_error_timeout_s": 180.5,
+        "sensor_clear_readings": 3,
     }
 
 
@@ -78,10 +79,12 @@ def test_existing_settings_remain_unchanged_until_loaded_again(tmp_path):
         encoding="utf-8",
     )
 
-    assert initial == {"communication_timeout_s": 120, "sensor_error_timeout_s": 120}
+    assert initial == {"communication_timeout_s": 120, "sensor_error_timeout_s": 120,
+                       "sensor_clear_readings": 3}
     assert load_alert_settings(path) == {
         "communication_timeout_s": 60,
         "sensor_error_timeout_s": 90,
+        "sensor_clear_readings": 3,
     }
 
 

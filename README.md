@@ -97,8 +97,8 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/settings.py` | Loads and checks the three YAML files. Holds the defaults and the demo values. | You add a setting. |
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
 | `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
-| `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s). | You change the fault timeouts. |
-| `src/config/system.yaml` | The dust limit (`no_limit` as shipped), the EPA index table (`dust_index.breakpoints`), dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
+| `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s), and `sensor_clear_readings` (3 good readings end a sensor alert). | You change the fault timeouts. |
+| `src/config/system.yaml` | The dust limit (`no_limit` as shipped), the limit-alert end rule (`limit_clear`: margins 0.3 °C, 2 % RH, 10 % of the dust limit, and 6 s), the EPA index table (`dust_index.breakpoints`), dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
 | `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
 | `src/templates/` | Dashboard HTML: shared layout `room.html`, pages `overview`, `trends`, `events`, `limits`, `system`, the sign-in page and the online footer. | You change page markup. |
 | `src/static/` | `room.js` (page logic), `chart.js` (the project's own SVG line charts), `room.css`. | You change page behaviour or style. |
@@ -143,7 +143,7 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 
 | Rule | Value | Effect |
 |---|---|---|
-| Reading gap (`reading_gap_limit_s`) | 10 s | A BME680 reading older than 10 s is not current. A gap of more than 10 s between readings restarts the sustained timers. The same rule applies to dust records. |
+| Reading gap (`reading_gap_limit_s`) | 10 s | A BME680 reading older than 10 s is not current. A gap of more than 10 s between readings restarts the sustained timers of breaches that have not yet raised an alert. A running limit alert stays, and its clear count restarts. The same rule applies to dust records. |
 | Sensor timeout (`sensor_error_timeout_s`) | 120 s | 120 s of BME680 errors raises the BME680 alert. 120 s with no dust reading at or above the floor raises the dust alert. |
 | Communication timeout (`communication_timeout_s`) | 120 s | 120 s with no reading, sensor error or dust line raises the communication alert. |
 | Fault check (`fault_check_interval_s`) | 5 s | Timers, dashboard requests and the alarm resend run at this interval. |
@@ -171,11 +171,11 @@ Only limit alerts sound the buzzer. Communication, BME680 and dust faults light 
 | Alert | Starts when | Ends when | Local alarm |
 |---|---|---|---|
 | Communication | No reading, sensor error or dust line for 120 s. The first wait starts when the monitor starts. Alarm replies and BSEC state lines do not count as contact. | A person acknowledges it on the dashboard after contact is back. Contact alone does not end it. The dashboard cannot acknowledge during an outage. | Level 1 (LED). |
-| BME680 | 120 s of sensor errors or incomplete readings with no valid reading. Repeated errors do not restart the wait. The wait pauses while communication is timed out. Also: no BME680 reading for 120 s while dust lines still arrive. | The next valid reading, with no acknowledgment. | Level 1 (LED). |
-| Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | The next dust reading at or above the floor. | Level 1 (LED). |
+| BME680 | 120 s of sensor errors or incomplete readings with no valid reading. Repeated errors do not restart the wait, and one good reading between errors does not stop it. The wait pauses while communication is timed out. Also: no BME680 reading for 120 s while dust lines still arrive. | 3 good readings in a row (`sensor_clear_readings`). An error or an incomplete reading sets the count to zero. | Level 1 (LED). |
+| Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | 3 dust readings at or above the floor in a row. A record below the floor or an error sets the count to zero. | Level 1 (LED). |
 | Patient profile | The profile file is invalid. Monitoring continues on the last valid profile. | A valid file. | None. Dashboard and event only. |
-| Patient limit (temperature, humidity) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | One in-range reading, or the value crosses to the other limit. A stale reading, a gap over 10 s, unknown occupancy or a changed profile also ends the alert and restarts the timer. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
-| System limit: dust estimate | The estimate stays above `dust.upper_limit` for `hold_s`. The baseline must exist and the room must be occupied. Off as shipped. | As for patient limits. A missing baseline also ends it. | Level 2. Level 1 after silence. |
+| Patient limit (temperature, humidity) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | The value is a margin inside the limit (`limit_clear.margin`: 0.3 °C, 2 % RH) and stays there for 6 s (`limit_clear.clear_s`), counted from the first to the latest reading inside the margin. A value between the margin and the limit sets the count to zero. The buzzer continues during the clear time, and "Silence alarm" still works. The page shows "Back in range · alert ends in N s". The alert also ends when the value crosses to the other limit, when the room is not occupied, or when the profile changes. A stale reading or a gap over 10 s does not end it: it waits for fresh readings. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
+| System limit: dust estimate | The estimate stays above `dust.upper_limit` for `hold_s`. The baseline must exist and the room must be occupied. Off as shipped. | As for patient limits, with a margin of 10 % of the dust limit. A missing baseline also ends it. | Level 2. Level 1 after silence. |
 
 Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
 
@@ -452,7 +452,7 @@ Incomplete readings retain the previous complete measurements and their original
 Ignored input does not reset communication timing.
 Alarm replies do not count as communication. The host asks for them, so they must not hide a stopped measurement stream.
 The BSEC state lines (`bsec_state`, `bsec_state_request`, `bsec_state_restored` and the `bsec_state_save_failed` error) do not count as communication either.
-The board's `i2c_bus_restarted` line is an error line. The host treats it as a BME680 sensor error, so it starts the sensor-error wait. The next valid reading clears it.
+The board's `i2c_bus_restarted` line is an error line. The host treats it as a BME680 sensor error, so it starts the sensor-error wait. Three good readings in a row clear it.
 
 Missing communication raises a communication alert.
 Communication recovery clears the timeout but does not dismiss that alert.
@@ -462,7 +462,7 @@ The monitor applies the acknowledgment at its next fault check. The event histor
 Restarting the program is not a recorded acknowledgment.
 
 Repeated sensor errors do not restart the sensor-error waiting period.
-A valid reading clears the sensor alert automatically.
+Three valid readings in a row clear the sensor alert automatically (`sensor_clear_readings`). An error or an incomplete reading in between sets the count to zero.
 Sensor-error time pauses when communication times out.
 The program retains separate communication and sensor alert states.
 
@@ -494,9 +494,9 @@ See the [design](report/design_notes/superpowers/specs/2026-11-15-air-quality-du
 
 Patient limits apply to temperature and humidity. Each enabled measurement has a lower and upper limit. One sustained duration applies to all.
 The project supplies no patient limits. The demo example limit applies only to the simulator.
-A patient-limit alert starts when a breach lasts the sustained duration. One in-range reading ends it.
+A patient-limit alert starts when a breach lasts the sustained duration. It ends only when the value is a margin inside the limit for the clear time (see the alerts table). A new alert needs the full sustained duration again.
 Patient-limit alerts require occupied status and a fresh BME680 reading at most ten seconds old (`reading_gap_limit_s`).
-Unknown occupancy, a stale reading, or a gap of more than ten seconds between readings restarts the timer.
+Unknown occupancy restarts the timer. A stale reading or a gap of more than ten seconds restarts the timer of a breach that has no alert yet. A running alert stays until fresh readings pass the clear rule.
 A changed profile restarts all timers. An invalid profile file keeps the last valid profile and shows a profile fault.
 Communication, BME680, dust and profile fault alerts do not depend on occupancy.
 

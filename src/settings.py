@@ -8,6 +8,8 @@ from room_store import NO_LIMIT
 
 
 TIMEOUT_KEYS = ("communication_timeout_s", "sensor_error_timeout_s")
+# Good readings in a row that end a sensor alert. Optional in the file so an older alerts.yaml loads.
+ALERT_DEFAULTS = {"sensor_clear_readings": 3}
 
 
 def validate_alert_settings(data: object) -> None:
@@ -30,6 +32,9 @@ def validate_alert_settings(data: object) -> None:
         # Python integers are finite; only floats can contain NaN or infinity.
         if value <= 0 or (isinstance(value, float) and not math.isfinite(value)):
             raise ValueError(f"{key} must be a finite positive number of seconds.")
+    clear = data.get("sensor_clear_readings", ALERT_DEFAULTS["sensor_clear_readings"])
+    if isinstance(clear, bool) or not isinstance(clear, int) or clear < 1:
+        raise ValueError("sensor_clear_readings must be a whole number of 1 or more.")
 
 
 def load_alert_settings(path: str | Path) -> dict[str, Any]:
@@ -49,7 +54,7 @@ def load_alert_settings(path: str | Path) -> dict[str, Any]:
             raise ValueError(f"Invalid YAML in {config_path}.") from error
 
     validate_alert_settings(settings)
-    return settings
+    return {**ALERT_DEFAULTS, **settings}
 
 
 # Optional host timing keys. Defined once; the demo and the dashboard use these values too.
@@ -209,6 +214,9 @@ SYSTEM_DEFAULTS = {
         "baseline_window_s": 86400, "baseline_min_s": 600, "baseline_gap_s": 60,
         "disconnected_below_mv": 100,
     },
+    # A limit alert ends only when the value is this far inside the limit (dust_pct is a percent of
+    # the limit) and stays there for clear_s, from the first to the latest reading inside.
+    "limit_clear": {"margin": {"temp_c": 0.3, "humidity_pct": 2.0, "dust_pct": 10}, "clear_s": 6},
     "dust_index": {
         "breakpoints": [
             {"c_low": 0.0, "c_high": 9.0, "i_low": 0, "i_high": 50, "word": "Good"},
@@ -227,6 +235,7 @@ SYSTEM_DEFAULTS = {
 DEMO_SYSTEM_SETTINGS = {
     "dust": {**SYSTEM_DEFAULTS["dust"], "upper_limit": 100, "hold_s": 30,
              "baseline_window_s": 3600, "baseline_min_s": 30},
+    "limit_clear": SYSTEM_DEFAULTS["limit_clear"],
     "dust_index": SYSTEM_DEFAULTS["dust_index"],
 }
 
@@ -234,7 +243,9 @@ BASELINE_WINDOW_MAX_S = 7 * 86400
 _SYSTEM_KEYS = {"dust": {"upper_limit", "hold_s", "sensitivity_mv_per_mg_m3",
                          "baseline_window_s", "baseline_min_s", "baseline_gap_s",
                          "disconnected_below_mv"},
-                "dust_index": {"breakpoints"}}
+                "dust_index": {"breakpoints"},
+                "limit_clear": {"margin", "clear_s"}}
+_MARGIN_KEYS = {"temp_c", "humidity_pct", "dust_pct"}
 _BREAKPOINT_KEYS = {"c_low", "c_high", "i_low", "i_high", "word"}
 
 
@@ -264,7 +275,7 @@ def _breakpoints(entries):
 def validate_system_settings(data: object) -> None:
     """Dust limit and hold both no_limit, or a limit with a hold time; the index table in order."""
     if not isinstance(data, dict) or set(data) != set(_SYSTEM_KEYS):
-        raise ValueError("System settings need exactly dust and dust_index.")
+        raise ValueError("System settings need exactly dust, dust_index and limit_clear.")
     for name, keys in _SYSTEM_KEYS.items():
         section = data[name]
         if not isinstance(section, dict) or set(section) != keys:
@@ -280,6 +291,15 @@ def validate_system_settings(data: object) -> None:
         _positive("dust upper_limit", limit)
         _positive("dust hold_s", hold)
     _breakpoints(data["dust_index"]["breakpoints"])
+    clear = data["limit_clear"]
+    _positive("limit_clear clear_s", clear["clear_s"])
+    margin = clear["margin"]
+    if not isinstance(margin, dict) or set(margin) != _MARGIN_KEYS:
+        raise ValueError(f"limit_clear margin needs exactly: {', '.join(sorted(_MARGIN_KEYS))}.")
+    for key, value in margin.items():
+        _positive(f"limit_clear margin {key}", value)
+    if margin["dust_pct"] >= 100:
+        raise ValueError("limit_clear margin dust_pct must be less than 100.")
     for key in ("sensitivity_mv_per_mg_m3", "baseline_window_s", "baseline_min_s",
                 "baseline_gap_s", "disconnected_below_mv"):
         _positive(f"dust {key}", dust[key])

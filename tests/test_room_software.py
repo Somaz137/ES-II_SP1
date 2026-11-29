@@ -15,15 +15,16 @@ def test_simulated_alert_recovers_and_persists(tmp_path):
     session = RoomSession(store, demo=True)
     state = create_monitoring_state(0, 120, 120)
     transport = SimulatedTransport()
-    for now in range(0, 61, 3):
+    for now in range(0, 70, 3):
         for line in transport.poll(now):
             state = process_serial_line(state, line, now)
         status = status_record(state, now, transport, monotonic_origin=0, utc_origin=100000)
         session.update(status, now, now + 100000, "occupied")
-        assert bool(status["limit_alerts"]) == (27 <= now < 60)
+        # Back in range at 60; the alert ends 6 s later (CR-3).
+        assert bool(status["limit_alerts"]) == (27 <= now < 66)
     assert [event["kind"] for event in store.events()] == ["limit_ended", "limit_alert"]
     assert store.read("status")["demo"]
-    assert len(store.history("temp_c", 100060)) == 2
+    assert len(store.history("temp_c", 100069)) == 2
     assert store.history("dust_mv", 100060)
 
 
@@ -121,7 +122,7 @@ def test_pending_and_active_alerts_carry_condition_and_duration(tmp_path):
     room = Room(tmp_path, {"limits": {"temp_c": [20, 27]}, "hold_s": 9}, demo=True)
     transport = SimulatedTransport()
     seen = {}
-    for now in range(0, 61, 3):
+    for now in range(0, 70, 3):
         for line in transport.poll(now):
             room.state = process_serial_line(room.state, line, now)
         status = status_record(room.state, now, transport, monotonic_origin=0, utc_origin=100000)
@@ -141,7 +142,7 @@ def test_pending_and_active_alerts_carry_condition_and_duration(tmp_path):
     ended, started = room.store.events()
     assert started["kind"] == "limit_alert" and ended["kind"] == "limit_ended"
     assert started["message"] == "Temperature above the configured limit of 27 °C for 9 s. Value 31 °C."
-    assert ended["message"] == ("Temperature above the configured limit of 27 °C: alert ended after 33 s. "
+    assert ended["message"] == ("Temperature above the configured limit of 27 °C: alert ended after 39 s. "
                                 "Value 24 °C is within the configured limits.")
     assert started["at"] == 100027.5 and ended["id"] > started["id"]
 
@@ -221,19 +222,18 @@ def test_alert_end_by_profile_change_names_reason(tmp_path):
     assert "because the patient limits changed" in room.store.events()[0]["message"]
 
 
-def test_alert_end_by_stale_reading_names_reason(tmp_path):
+def test_stale_reading_does_not_end_an_alert(tmp_path):
     room = active_alert_room(tmp_path)
     status = room.step(17)
-    assert not status["limit_alerts"] and not status["measurement_current"]
-    assert room.kinds() == ["limit_reset_reading", "limit_alert"]
-    assert "because readings are not current" in room.store.events()[0]["message"]
+    assert status["limit_alerts"] and not status["measurement_current"]
+    assert room.kinds() == ["limit_alert"]
 
 
-def test_alert_end_by_reading_gap_names_reason(tmp_path):
+def test_reading_gap_does_not_end_an_alert(tmp_path):
     room = active_alert_room(tmp_path)
     assert room.step(5)["limit_alerts"]
-    assert not room.step(16, 31)["limit_alerts"]
-    assert room.kinds() == ["limit_reset_reading", "limit_alert"]
+    assert room.step(16, 31)["limit_alerts"]
+    assert room.kinds() == ["limit_alert"]
 
 
 def test_alert_reversal_names_new_direction(tmp_path):

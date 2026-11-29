@@ -17,6 +17,12 @@ class DustState:
     seen: bool = False
     diagnostic: str | None = None
     floor_mv: float = 100.0
+    # Missing-reading alert: timeout_s is the sensor error timeout (None: no latch). An alert that
+    # began stays until clear_readings good records arrive in a row.
+    timeout_s: float | None = None
+    clear_readings: int = 3
+    good_count: int = 0
+    alert: bool = False
 
 def parse_dust(line):
     try:
@@ -36,14 +42,23 @@ def parse_dust(line):
         return (None, "Invalid dust sensor voltage.")
     return (float(value), None)
 
-def record_dust(state, parsed, now):
+def record_dust(state, parsed, now, after_outage=False):
+    """after_outage: contact with the board had been lost, so the quiet time is not a dust fault."""
     value, error = parsed
     if error:
-        return replace(state, seen=True, diagnostic=error)
+        return replace(state, seen=True, diagnostic=error, good_count=0)
     if value < state.floor_mv:
         # Not a reading: keep the last reading and its time, so the timeout still runs.
-        return replace(state, seen=True, diagnostic=DUST_BELOW_FLOOR)
-    return replace(state, seen=True, last_voltage_mv=value, received_at=now, diagnostic=None)
+        return replace(state, seen=True, diagnostic=DUST_BELOW_FLOOR, good_count=0)
+    reference = state.started_at if state.received_at is None else state.received_at
+    count, alert = state.good_count, state.alert
+    if state.timeout_s is not None and not after_outage and now - reference >= state.timeout_s:
+        count, alert = 0, True  # the readings were missing long enough to be an alert
+    count += 1
+    if alert and count >= state.clear_readings:
+        count, alert = 0, False
+    return replace(state, seen=True, last_voltage_mv=value, received_at=now, diagnostic=None,
+                   good_count=count, alert=alert)
 
 def dust_status(state, now, timeout_s, disconnected):
     reference = state.started_at if state.received_at is None else state.received_at
@@ -54,7 +69,7 @@ def dust_status(state, now, timeout_s, disconnected):
         "waiting_for_first_measurement" if state.received_at is None else "fresh")
     return {"status": status, "sensor_mv": state.last_voltage_mv,
             "age_s": None if state.received_at is None else now-state.received_at,
-            "alert_active": stale and not disconnected,
+            "alert_active": (stale or state.alert) and not disconnected,
             "diagnostic": state.diagnostic, "calibration": "not_configured",
             "estimated_dust_ug_m3": None, "floor_mv": state.floor_mv}
 

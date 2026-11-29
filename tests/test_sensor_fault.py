@@ -61,8 +61,9 @@ def test_uses_the_configured_sensor_timeout():
     ).alert_active
 
 
+# These tests use clear_readings=1 to test the reset itself; tests/test_alert_end.py covers 3 in a row.
 def test_valid_measurement_resets_a_pending_error():
-    state = create_sensor_state(started_at=0, timeout_s=120)
+    state = create_sensor_state(started_at=0, timeout_s=120, clear_readings=1)
     state = record_sensor_error(state, now=30)
     state = record_valid_measurement(state, now=80)
 
@@ -76,7 +77,7 @@ def test_valid_measurement_resets_a_pending_error():
 
 
 def test_valid_measurement_automatically_clears_an_active_alert():
-    state = create_sensor_state(started_at=0, timeout_s=120)
+    state = create_sensor_state(started_at=0, timeout_s=120, clear_readings=1)
     state = record_sensor_error(state, now=0)
     state = evaluate_sensor_fault(state, now=120, communication_timed_out=False)
     assert state.alert_active
@@ -154,7 +155,7 @@ def test_valid_measurement_after_a_paused_boundary_does_not_raise_an_alert():
 
 
 def test_pausing_does_not_clear_an_already_raised_sensor_alert():
-    state = create_sensor_state(started_at=0, timeout_s=120)
+    state = create_sensor_state(started_at=0, timeout_s=120, clear_readings=1)
     state = record_sensor_error(state, now=0)
     state = evaluate_sensor_fault(state, now=120, communication_timed_out=False)
     state = evaluate_sensor_fault(state, now=130, communication_timed_out=True)

@@ -79,6 +79,9 @@ class MonitoringState:
     bsec_state: BsecStateReport | None = None
     bsec_restored: BsecRestored | None = None
     bsec_save_failed: BsecSaveFailed | None = None
+    # A contact outage since the last dust record / BME680 message: that quiet time is not a sensor fault.
+    dust_outage: bool = False
+    bme_outage: bool = False
 
 
 def create_monitoring_state(
@@ -86,12 +89,14 @@ def create_monitoring_state(
     communication_timeout_s: float,
     sensor_error_timeout_s: float,
     dust_floor_mv: float = 100.0,
+    sensor_clear_readings: int = 3,
 ) -> MonitoringState:
     """Start normal communication timing while measurements remain empty."""
     return MonitoringState(
-        dust=DustState(started_at=started_at, floor_mv=float(dust_floor_mv)),
+        dust=DustState(started_at=started_at, floor_mv=float(dust_floor_mv),
+                       timeout_s=sensor_error_timeout_s, clear_readings=sensor_clear_readings),
         communication=create_communication_state(started_at, communication_timeout_s),
-        sensor=create_sensor_state(started_at, sensor_error_timeout_s),
+        sensor=create_sensor_state(started_at, sensor_error_timeout_s, sensor_clear_readings),
     )
 
 
@@ -105,7 +110,9 @@ def evaluate_monitoring_faults(state: MonitoringState, now: float) -> Monitoring
     sensor = evaluate_sensor_fault(
         state.sensor, now, communication_timed_out=communication.timed_out
     )
-    return replace(state, communication=communication, sensor=sensor)
+    lost = communication.timed_out
+    return replace(state, communication=communication, sensor=sensor,
+                   dust_outage=state.dust_outage or lost, bme_outage=state.bme_outage or lost)
 
 
 def acknowledge_monitoring_communication(
@@ -162,7 +169,8 @@ def process_serial_line(
         state = evaluate_monitoring_faults(state, now)
         communication = record_communication_message(state.communication, now)
         return replace(state, communication=communication,
-                       dust=record_dust(state.dust, dust_message, now))
+                       dust=record_dust(state.dust, dust_message, now, after_outage=state.dust_outage),
+                       dust_outage=False)
     parsed = parse_serial_line(line)
     if parsed.kind == "ignored":
         return evaluate_monitoring_faults(state, now)
@@ -177,6 +185,8 @@ def process_serial_line(
 
     # Detect preceding silence before the message restores communication.
     communication = evaluate_communication_fault(state.communication, now)
+    after_outage = state.bme_outage or communication.timed_out
+    dust_outage = state.dust_outage or communication.timed_out
     sensor = state.sensor
     if communication.timed_out:
         sensor = evaluate_sensor_fault(sensor, now, communication_timed_out=True)
@@ -184,6 +194,7 @@ def process_serial_line(
 
     if parsed.kind == "valid_reading":
         reading = commit_reading(state.reading, parsed.measurements, now)
+        sensor = _latch_stale_bme(state, sensor, after_outage, now)
         sensor = record_valid_measurement(sensor, now)
     else:
         kind = "incomplete" if parsed.kind == "incomplete_reading" else "sensor_error"
@@ -192,8 +203,24 @@ def process_serial_line(
 
     return replace(
         state, communication=communication, sensor=sensor, reading=reading,
-        gas=parsed.gas,
+        gas=parsed.gas, dust_outage=dust_outage, bme_outage=False,
     )
+
+
+def _latch_stale_bme(state, sensor, after_outage, now):
+    """Keep the BME680 alert on when readings return after the dust record kept contact alive.
+
+    The status shows that alert from the reading age alone, so a reading would end it at once;
+    this starts the error episode, so the alert waits for the good readings in a row.
+    """
+    reference = state.dust.started_at if state.reading.last_reading is None \
+        else state.reading.last_reading.received_at
+    if (state.dust.seen and not sensor.alert_active and now - reference >= sensor.timeout_s
+            and not after_outage):
+        sensor = record_sensor_error(sensor, now)
+        sensor = replace(sensor, error_started_at=reference, error_elapsed_s=sensor.timeout_s,
+                         alert_active=True)
+    return sensor
 
 
 def record_bsec_line(state, parsed, now):

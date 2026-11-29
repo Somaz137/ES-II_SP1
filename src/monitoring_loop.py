@@ -25,6 +25,7 @@ def run_monitor(
     state = create_monitoring_state(
         started, alert_settings["communication_timeout_s"],
         alert_settings["sensor_error_timeout_s"], dust_floor_mv,
+        alert_settings.get("sensor_clear_readings", 3),
     )
     interval = runtime_settings["fault_check_interval_s"]
     next_check = started + interval

@@ -233,20 +233,24 @@ def test_silence_request_is_stored_for_the_monitor(app_store):
     assert store.read("alarm_silence") == "run-1"
 
 
+# updated_at is an age in seconds here: the test turns it into a clock time when it runs, so a
+# slow suite does not make the status stale before the test starts.
 @pytest.mark.parametrize("status, token, reason", [
     (None, "run-1", "No current monitor status"),
-    ({"updated_at": time.time() - 40, "alarm": ALARM}, "run-1", "No current monitor status"),
+    ({"updated_at": -40, "alarm": ALARM}, "run-1", "No current monitor status"),
     ({"updated_at": "now", "alarm": ALARM}, "run-1", "No current monitor status"),
-    ({"updated_at": time.time()}, "run-1", "No local alarm state"),
-    ({"updated_at": time.time(), "alarm": "on"}, "run-1", "No local alarm state"),
-    ({"updated_at": time.time(), "alarm": {**ALARM, "silence_token": None}}, "run-1",
+    ({"updated_at": 0}, "run-1", "No local alarm state"),
+    ({"updated_at": 0, "alarm": "on"}, "run-1", "No local alarm state"),
+    ({"updated_at": 0, "alarm": {**ALARM, "silence_token": None}}, "run-1",
      "No unsilenced limit alert"),
-    ({"updated_at": time.time(), "alarm": ALARM}, "run-2", "changed"),
-    ({"updated_at": time.time(), "alarm": ALARM}, "", "changed"),
+    ({"updated_at": 0, "alarm": ALARM}, "run-2", "changed"),
+    ({"updated_at": 0, "alarm": ALARM}, "", "changed"),
 ])
 def test_silence_without_an_unsilenced_alert_is_rejected(app_store, status, token, reason):
     client, store = app_store
     if status is not None:
+        if isinstance(status["updated_at"], int):
+            status = {**status, "updated_at": time.time() + status["updated_at"]}
         store.write("status", status)
     response = client.post("/silence", data={"token": token})
     assert response.status_code == 409

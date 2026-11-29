@@ -221,7 +221,9 @@ function renderAttention(v, failed) {
   let sub = "";
   if (current) {
     for (const e of status.limit_alerts || []) {
-      red.push(`${condition(e, e.metric)} for ${duration(e.elapsed_s + since)} · now ${withUnit(e.value, e.metric)}`);
+      // clearing_ends_in_s: the value is inside the margin; the alert ends when the clear time is over.
+      const back = e.clearing_ends_in_s != null ? ` · Back in range · alert ends in ${Math.max(1, e.clearing_ends_in_s - Math.floor(since))}${NB}s` : "";
+      red.push(`${condition(e, e.metric)} for ${duration(e.elapsed_s + since)} · now ${withUnit(e.value, e.metric)}${back}`);
       redKeys.push(e.metric + e.direction);
     }
     const first = (status.limit_alerts || [])[0];

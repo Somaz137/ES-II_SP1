@@ -1,4 +1,6 @@
 """Persist operator status and evaluate patient and system limits with a monotonic clock."""
+import math
+
 from air_quality import (GAS_FAULT_CLEAR_READINGS, GAS_FAULT_MESSAGE, GAS_FAULT_READINGS,
                          air_quality_state, dust_index, gas_stuck, index_word)
 from alarm import command_line
@@ -150,10 +152,14 @@ class RoomSession:
             return system_value(self.system[SECTION[metric]]["hold_s"])
         return self.profile["hold_s"]
 
-    def end_all(self, kind, because, after, now, metrics):
+    def end_all(self, kind, because, after, now, metrics, keep_alerts=False):
+        """End the breaches of `metrics`. With keep_alerts, an active alert stays and its clear count restarts."""
         events = []
         for metric, breach in sorted(self.breaches.items()):
             if metric not in metrics:
+                continue
+            if keep_alerts and breach["alert_at"] is not None:
+                breach["clear_from"] = None
                 continue
             if breach["alert_at"] is not None:
                 events.append((kind, (
@@ -175,24 +181,52 @@ class RoomSession:
         """One system-limit sample: above the upper limit or not."""
         return self.track(metric, "high" if value > self.limit(metric, "high") else None, value, at)
 
+    def margin(self, metric, limit):
+        """How far inside the limit a value must be before the alert can end."""
+        margin = self.system["limit_clear"]["margin"]
+        if metric == "dust_ugm3":
+            return abs(limit) * margin["dust_pct"] / 100
+        return margin.get(metric, 0)
+
+    def inside_margin(self, metric, direction, value):
+        """True when the value is at least the margin inside the limit; the edge itself counts."""
+        limit = self.limit(metric, direction)
+        edge = limit + self.margin(metric, limit) if direction == "low" else limit - self.margin(metric, limit)
+        # Round so 40.0 - 0.3 and a reading of 39.7 compare equal.
+        return round(value - edge, 9) >= 0 if direction == "low" else round(edge - value, 9) >= 0
+
     def track(self, metric, direction, value, at):
         """Advance one measurement's sustained-breach record; return its events."""
         events = []
         current = self.breaches.get(metric)
-        ended = current is not None and current["alert_at"] is not None and current["direction"] != direction
-        if ended:
+        alerting = current is not None and current["alert_at"] is not None
+        if alerting and direction is None:
+            # Back inside the limit: the alert ends only inside the margin, after the clear time.
+            if not self.inside_margin(metric, current["direction"], value):
+                current["clear_from"] = None
+            else:
+                if current.get("clear_from") is None:
+                    current["clear_from"] = at
+                if at - current["clear_from"] >= self.system["limit_clear"]["clear_s"]:
+                    old = condition(metric, current["direction"], self.limit(metric, current["direction"]))
+                    events.append(("limit_ended", f"{old}: alert ended after "
+                                   f"{format_duration(at - current['alert_at'])}. "
+                                   f"Value {quantity(metric, value)} is within the configured limits."))
+                    del self.breaches[metric]
+                    return events
+            current["value"] = value
+            return events
+        if alerting and current["direction"] != direction:
             old = condition(metric, current["direction"], self.limit(metric, current["direction"]))
             lasted = format_duration(at - current["alert_at"])
-            if direction is None:
-                events.append(("limit_ended", f"{old}: alert ended after {lasted}. "
-                               f"Value {quantity(metric, value)} is within the configured limits."))
-            else:
-                new = condition(metric, direction, self.limit(metric, direction)).split(" ", 1)[1]
-                events.append(("limit_reversed", f"{old}: alert ended after {lasted}. "
-                               f"Value {quantity(metric, value)} is {new}."))
+            new = condition(metric, direction, self.limit(metric, direction)).split(" ", 1)[1]
+            events.append(("limit_reversed", f"{old}: alert ended after {lasted}. "
+                           f"Value {quantity(metric, value)} is {new}."))
         if direction is None:
             self.breaches.pop(metric, None)
             return events
+        if current is not None and current["direction"] == direction:
+            current["clear_from"] = None  # still over the limit: the clear count restarts
         if current is None or current["direction"] != direction:
             current = {"direction": direction, "start": at, "alert_at": None}
         current["value"] = value
@@ -250,13 +284,13 @@ class RoomSession:
         limited = system_value(settings["upper_limit"]) is not None
         if not current:
             events += self.end_all("limit_reset_reading", "because dust readings are not current",
-                                   "The dust check is paused.", now, group)
+                                   "The dust check is paused.", now, group, keep_alerts=True)
             check = check_state("paused", "reading_not_current",
                                 "The dust reading is not current. The dust check is paused.")
         elif gap:
             events += self.end_all("limit_reset_reading",
                                    f"because dust readings were more than {format_duration(self.gap_s)} apart",
-                                   "The sustained timer restarts.", dust_at, group)
+                                   "The sustained timer restarts.", dust_at, group, keep_alerts=True)
         if current and occupancy != "occupied":
             reason, subject, because = occupancy_pause(occupancy)
             events += self.end_all("limit_reset_occupancy", because, "The dust check is paused.", now, group)
@@ -287,6 +321,9 @@ class RoomSession:
                      "direction": breach["direction"], "limit": self.limit(metric, breach["direction"]),
                      "value": breach["value"], "breach_started_at": wall - (now - breach["start"]),
                      "elapsed_s": now - breach["start"]}
+            if breach.get("clear_from") is not None and breach["alert_at"] is not None:
+                clear_s = self.system["limit_clear"]["clear_s"]
+                entry["clearing_ends_in_s"] = max(1, math.ceil(clear_s - (now - breach["clear_from"])))
             if breach["alert_at"] is None:
                 hold = self.hold(metric)
                 pending.append({**entry, "hold_s": hold, "remaining_s": max(0, hold - entry["elapsed_s"])})
@@ -356,7 +393,7 @@ class RoomSession:
                 self.breaches.pop(metric, None)
         if not good:
             events += self.end_all("limit_reset_reading", "because readings are not current",
-                                   "Limit monitoring is paused.", now, BME_CHECKED)
+                                   "Limit monitoring is paused.", now, BME_CHECKED, keep_alerts=True)
         elif occupancy != "occupied":
             events += self.end_all("limit_reset_occupancy", occupancy_pause(occupancy)[2],
                                    "Limit monitoring is paused.", now, BME_CHECKED)
@@ -364,7 +401,8 @@ class RoomSession:
             if self.last_bme is not None and bme_at - self.last_bme > self.gap_s:
                 events += self.end_all("limit_reset_reading",
                                        f"because readings were more than {format_duration(self.gap_s)} apart",
-                                       "The sustained timer restarts.", bme_at, BME_CHECKED)
+                                       "The sustained timer restarts.", bme_at, BME_CHECKED,
+                                       keep_alerts=True)
             if profile:
                 events += self.check_reading(reading, bme_at)
         self.last_bme = bme_at

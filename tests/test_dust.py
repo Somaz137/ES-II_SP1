@@ -29,10 +29,13 @@ def test_missing_dust_and_recovery():
     state = process_serial_line(state, bme, 119)
     assert output(state, 120)["dust"]["alert_active"]
     state = process_serial_line(state, '{"type":"dust","sensor_mv":900}', 121)
-    assert not output(state, 121)["dust"]["alert_active"]
+    assert output(state, 121)["dust"]["alert_active"]  # one good record does not end it (CR-3)
+    state = process_serial_line(state, '{"type":"dust","sensor_mv":900}', 124)
+    state = process_serial_line(state, '{"type":"dust","sensor_mv":900}', 127)
+    assert not output(state, 127)["dust"]["alert_active"]
     assert state.reading.last_reading.received_at == 119
-    state = evaluate_monitoring_faults(state, 241)
-    assert output(state, 241)["dust"]["status"] == "communication_lost"
+    state = evaluate_monitoring_faults(state, 250)
+    assert output(state, 250)["dust"]["status"] == "communication_lost"
 
 
 def test_calibration_units_and_floor():
@@ -174,8 +177,9 @@ def test_not_connected_after_timeout():
 def test_recovery_clears_not_connected():
     state = below_floor_only(120)
     assert output(state, 121)["dust"]["status"] == "not_connected"
-    state = process_serial_line(state, '{"type":"dust","sensor_mv":920}', 122)
-    dust = output(state, 122)["dust"]
+    for at in (122, 125, 128):
+        state = process_serial_line(state, '{"type":"dust","sensor_mv":920}', at)
+    dust = output(state, 128)["dust"]
     assert dust["status"] == "fresh" and not dust["alert_active"]
 
 
@@ -235,8 +239,9 @@ def test_sensor_at_zero_volts_is_not_connected_without_flipping(lines):
         state = process_serial_line(state, lines[step % len(lines)], t)
         dust = output(state, t)["dust"]
         assert dust["status"] == "not_connected" and dust["alert_active"]
-    state = process_serial_line(state, '{"type":"dust","sensor_mv":920}', 302)
-    dust = output(state, 302)["dust"]
+    for at in (302, 305, 308):
+        state = process_serial_line(state, '{"type":"dust","sensor_mv":920}', at)
+    dust = output(state, 308)["dust"]
     assert dust["status"] == "fresh" and not dust["alert_active"]
 
 

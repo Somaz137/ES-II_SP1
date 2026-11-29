@@ -19,7 +19,7 @@ from monitoring_state import acknowledge_monitoring_communication
 from monitoring_loop import run_monitor
 from serial_transport import SerialTransport
 from status_output import status_record
-from settings import DEMO_SYSTEM_SETTINGS, RUNTIME_DEFAULTS
+from settings import ALERT_DEFAULTS, DEMO_SYSTEM_SETTINGS, RUNTIME_DEFAULTS
 
 
 def main():
@@ -51,7 +51,7 @@ def main():
     if args.baud <= 0:
         parser.error("--baud must be positive")
     if args.demo:
-        alerts = {"communication_timeout_s": 120, "sensor_error_timeout_s": 120}
+        alerts = {"communication_timeout_s": 120, "sensor_error_timeout_s": 120, **ALERT_DEFAULTS}
         runtime = {"fault_check_interval_s": 5, "serial_poll_interval_s": 0.05, **RUNTIME_DEFAULTS}
         # Demonstration limits, not recommendations: see settings.DEMO_SYSTEM_SETTINGS.
         system = DEMO_SYSTEM_SETTINGS

@@ -74,6 +74,9 @@ def test_repeated_errors_do_not_restart_wait_and_valid_measurement_clears():
     assert state.sensor.alert_active
     assert not state.communication.timed_out
     state = process_serial_line(state, VALID, 131)
+    state = process_serial_line(state, VALID, 134)
+    assert state.sensor.alert_active  # two good readings do not end the alert
+    state = process_serial_line(state, VALID, 137)
     assert not state.sensor.alert_active
     assert state.sensor.error_started_at is None
     assert state.sensor.error_elapsed_s == 0
@@ -136,7 +139,8 @@ def test_pause_excludes_outage_and_returning_error_resumes_remaining_wait():
 def test_valid_recovery_at_sensor_deadline_clears_without_new_sensor_alert():
     state = process_serial_line(start(), ERROR, 10)
     state = process_serial_line(state, ERROR, 70)
-    state = process_serial_line(state, VALID, 130)
+    for at in (130, 133, 136):
+        state = process_serial_line(state, VALID, at)
     assert not state.sensor.alert_active
     assert state.sensor.error_elapsed_s == 0
 
