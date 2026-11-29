@@ -25,7 +25,7 @@ The structure follows section 10.2 of the course guide. Put little text on each 
 
 - Hardware: ESP32-S3, BME680, Sharp dust sensor, LED and buzzer, webcam. Software: Python, Flask, SQLite, OpenCV (YOLOX), Bosch BSEC2.
 - Decision logic: one small table of the three alarm levels and the sustained rule. Show one config snippet (`limit_clear` in `src/config/system.yaml`), not a wall of code.
-- How we tested without hardware: fake clock, made-up serial lines, `NNNN` tests passing, the demo with three simulated rooms.
+- How we tested without hardware: fake clock, made-up serial lines, 1187 tests passing, the demo with three simulated rooms.
 - Results figure (`report/figures/results_stress.svg`): no status gap over 5.5 s in the long runs.
 
 ## Slide 5. Honesty (about 1.5 min)
