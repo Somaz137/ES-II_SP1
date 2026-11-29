@@ -153,11 +153,10 @@ class RoomRegistry:
             if old.exists():
                 shutil.copy2(old, path.with_suffix(suffix))
 
-
 DEMO_PROFILES = {
-    "Room 1": {"limits": {"temp_c": [20, 26]}, "hold_s": 9},
-    "Room 2": {"limits": {"temp_c": [20, 29]}, "hold_s": 9},
-    "Room 3": {"limits": {"temp_c": [20, 33]}, "hold_s": 9},
+    "Room 1": {"limits": {"temp_c": [20, 26], "humidity_pct": [30, 45]}, "hold_s": 9},
+    "Room 2": {"limits": {"temp_c": [20, 29], "humidity_pct": [30, 50]}, "hold_s": 9},
+    "Room 3": {"limits": {"temp_c": [20, 33], "humidity_pct": [25, 65]}, "hold_s": 9},
 }
 
 
