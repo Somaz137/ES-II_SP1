@@ -1,6 +1,7 @@
 """Deferred Linux integration scenarios using real parser/trackers, fake time/I/O."""
 
 import json
+import re
 
 import pytest
 
@@ -150,3 +151,88 @@ def test_dust_floor_reaches_the_dust_state():
     state = run_monitor(Transport(), ALERTS, RUNTIME, lambda s, t, io: None,
                         clock=clock, sleep=clock.sleep, should_stop=lambda: clock.now >= 1)
     assert state.dust.floor_mv == 100
+
+
+# ---- CR-19 layer 1: an error in one cycle is recorded and the loop continues ----
+
+class Flaky:
+    """A publish function that fails on chosen calls."""
+
+    def __init__(self, bad):
+        self.bad, self.calls, self.states = bad, 0, []
+
+    def __call__(self, state, now, io):
+        self.calls += 1
+        if self.bad(now):
+            raise RuntimeError("database is locked")
+        self.states.append((now, state))
+
+
+def guarded(bad, until, report_s=600, record=None, notified=None):
+    clock, transport = Clock(), Transport()
+    events = [] if record is None else record
+    publish = Flaky(bad)
+    runtime = {**RUNTIME, "monitor_error_report_s": report_s}
+    run_monitor(
+        transport, ALERTS, runtime, publish, clock=clock, sleep=clock.sleep,
+        should_stop=lambda: clock.now >= until,
+        record_event=lambda kind, message: events.append((kind, message)),
+        notify=(lambda message: notified.append(message)) if notified is not None else (lambda m: False),
+    )
+    return events, publish
+
+
+def test_cycle_error_is_caught_and_loop_continues():
+    events, publish = guarded(lambda now: 10 <= now < 20, until=40)
+    assert publish.states[-1][0] >= 35  # still publishing after the error
+
+
+def test_first_error_writes_one_event():
+    events, _ = guarded(lambda now: 10 <= now < 20, until=40)
+    errors = [e for e in events if e[0] == "monitor_error" and "RuntimeError" in e[1]]
+    assert len(errors) == 1 and "database is locked" in errors[0][1]
+
+
+def test_repeat_error_event_at_most_every_600_s_with_count():
+    events, _ = guarded(lambda now: now >= 10, until=1500)
+    errors = [m for k, m in events if k == "monitor_error"]
+    assert len(errors) == 3  # start, then two "still failing" reports
+    counts = [int(re.search(r"still failing \((\d+)\)", m).group(1)) for m in errors[1:]]
+    assert counts[1] > counts[0]
+
+
+def test_recovery_writes_end_event():
+    events, _ = guarded(lambda now: 10 <= now < 20, until=40)
+    assert events[-1][0] == "monitor_error_end"
+    assert "recovered" in events[-1][1]
+
+
+def test_last_good_state_kept_after_error():
+    events, publish = guarded(lambda now: 10 <= now < 20, until=40)
+    before = [s for t, s in publish.states if t < 10][-1]
+    after = [s for t, s in publish.states if t >= 20][0]
+    # Contact state is not reset by the failed cycles.
+    assert after.communication.alert_active == before.communication.alert_active
+    assert after.reading == before.reading
+
+
+def test_db_failure_writes_terminal_line(capsys):
+    def broken(kind, message):
+        raise OSError("disk full")
+
+    clock = Clock()
+    flaky = Flaky(lambda now: 10 <= now < 20)
+    run_monitor(Transport(), ALERTS, {**RUNTIME, "monitor_error_report_s": 600}, flaky,
+                clock=clock, sleep=clock.sleep, should_stop=lambda: clock.now >= 30,
+                record_event=broken, notify=lambda m: False)
+    err = capsys.readouterr().err
+    assert "monitor_error" in err and "database is locked" in err
+    assert clock.now >= 30  # the loop did not stop
+
+
+def test_ready_once_and_watchdog_each_cycle():
+    notified = []
+    guarded(lambda now: False, until=12, notified=notified)
+    assert notified.count("READY=1") == 1
+    assert notified[0] == "READY=1"
+    assert notified.count("WATCHDOG=1") >= 10

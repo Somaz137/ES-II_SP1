@@ -40,7 +40,7 @@ serial_transport.py   read lines, retry the port, send alarm and BSEC lines
 serial_parser.py      classify each line: reading, error, alarm reply, BSEC line
 dust.py               dust lines, the 100 mV floor, baseline and estimate
           v
-monitoring_loop.py    poll the port, run the fault check every 5 s
+monitoring_loop.py    poll the port, run the fault check every 5 s, keep running after a cycle error
 monitoring_state.py   apply each line to readings, communication and sensor timers
 room_session.py       patient and system limits, occupancy gate, events, alarm level
           v
@@ -77,7 +77,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/serial_parser.py` | Classifies one line: valid reading, sensor error, incomplete reading, alarm reply, BSEC state lines, ignored. | You add a firmware message. |
 | `src/measurements.py` | Checks the four BME680 values and keeps the last complete reading. | A reading is rejected. |
 | `src/monitoring_state.py` | The combined state. Applies each line to the reading, the communication timer and the sensor timer. | You change what counts as contact. |
-| `src/monitoring_loop.py` | The poll loop and the periodic fault check. | You change loop timing. |
+| `src/monitoring_loop.py` | The poll loop, the periodic fault check and the cycle error guard (events, systemd notify). | You change loop timing. |
 | `src/communication_fault.py` | Communication timeout and acknowledgment (pure logic). | You change the communication alert. |
 | `src/sensor_fault.py` | Sensor-error timing and recovery (pure logic). | You change the BME680 alert. |
 | `src/gas_readiness.py` | Bosch status fields: warm-up, accuracy, index. | You change gas status labels. |
@@ -303,6 +303,22 @@ Both programs must use the same `--db` file (default `room.sqlite3`, in `src/`).
 **Run the host from a checkout that matches the firmware.** On 25 November 2026 a "Dust alert cleared" event at 01:42 was false. The monitor ran from a folder on branch `feature/occupancy`. That host code has no 100 mV floor, so it accepted 7 to 18 mV records as dust readings. On `feature/bsec-state` and later, a value below 100 mV is "no reading".
 
 Online access (opt-in, view-only): see [Online access](#online-access-opt-in-view-only).
+
+### Start at boot and restart after a fault (systemd)
+
+An error in one monitor cycle (for example a locked database) does not stop the monitor. It records one `monitor_error` event, keeps the last good state and goes on. While the error lasts, it records "still failing (N)" at most every `monitor_error_report_s` (600 s) and one event when it ends. If the event store also fails, the line goes to the terminal (the journal). A wrong setting at start still stops the start with a message.
+
+For a crash or a hang, the unit files in `src/deploy/systemd/` start the programs at boot and restart them (`Restart=on-failure`). The monitor tells systemd "alive" at each good cycle, and `WatchdogSec=30` restarts it if this stops. After 3 failed starts in 5 minutes (`StartLimitBurst=3`) systemd stops trying. The status then stays old, and after `not_watched_after_s` (60 s) every open page shows a red "not watched" cover. The files were checked with `systemd-analyze verify`; this repository never installs them by itself.
+
+The files use the user `bridge` and the folder `/home/bridge/ES-II_SP1/ES-II_SP1`. Change these two lines in each file if yours differ. In `room-monitor.service`, replace `REPLACE_WITH_BOARD_ID` with the name from `ls /dev/serial/by-id/`. Stop any monitor or dashboard you started by hand. Then you run these commands (they need `sudo`):
+
+```text
+sudo cp src/deploy/systemd/room-monitor.service src/deploy/systemd/room-dashboard.service src/deploy/systemd/room-online.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now room-monitor.service room-dashboard.service
+```
+
+For online access use `room-online.service` in place of `room-dashboard.service` (it also serves the local page; set the password first). Look at a service with `systemctl status room-monitor` and `journalctl -u room-monitor`.
 
 Sensor check (stop the monitor first):
 

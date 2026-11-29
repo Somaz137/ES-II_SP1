@@ -1,0 +1,22 @@
+[Unit]
+Description=Room monitor (board, camera, alerts, database)
+After=network.target
+# Stop after 3 failed starts in 5 minutes. The status then stays old and the page shows the alarm.
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=notify
+# The monitor tells systemd "ready" once and "alive" at each good cycle (sd_notify).
+NotifyAccess=main
+WatchdogSec=30
+Restart=on-failure
+RestartSec=5
+# The one path to edit: the project folder. The Python is the project's own env/.
+User=bridge
+WorkingDirectory=/home/bridge/ES-II_SP1/ES-II_SP1
+# Replace REPLACE_WITH_BOARD_ID with the name in /dev/serial/by-id/ (see the README).
+ExecStart=/usr/bin/env env/bin/python src/monitor.py --port /dev/serial/by-id/REPLACE_WITH_BOARD_ID --camera 0
+
+[Install]
+WantedBy=multi-user.target

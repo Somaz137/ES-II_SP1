@@ -1,0 +1,20 @@
+[Unit]
+Description=Room dashboard with online access (view-only link through cloudflared)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+# This unit replaces room-dashboard.service: it serves the local page too.
+Conflicts=room-dashboard.service
+
+[Service]
+# The dashboard does not send sd_notify messages, so it is a simple service.
+Type=simple
+Restart=on-failure
+RestartSec=5
+User=bridge
+WorkingDirectory=/home/bridge/ES-II_SP1/ES-II_SP1
+ExecStart=/usr/bin/env env/bin/python src/dashboard.py --online
+
+[Install]
+WantedBy=multi-user.target
