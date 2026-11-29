@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="DejaVu Sans, Arial, sans-serif" font-size="13">
+  <title>Architecture of the Room Environment Safety Control system</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#33413b"/></marker>
+    <style>
+      .box{fill:#f2f6f4;stroke:#33413b;stroke-width:1.5}
+      .hw{fill:#fff3d6;stroke:#8a6a1a;stroke-width:1.5}
+      .out{fill:#fde8e6;stroke:#a8332a;stroke-width:1.5}
+      .grp{fill:none;stroke:#7a8a82;stroke-width:1.2;stroke-dasharray:6 4}
+      .s{fill:#4a5a52;font-size:11.5px}.h{font-weight:bold;font-size:13.5px;fill:#14221c}
+      .ln{stroke:#33413b;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .lb{stroke:#33413b;stroke-width:1.6;fill:none;marker-end:url(#a);marker-start:url(#a)}
+    </style>
+  </defs>
+  <rect width="960" height="560" fill="#ffffff"/>
+  <text x="20" y="28" class="h" font-size="17">Room Environment Safety Control: one board per room, one central monitor</text>
+
+  <rect class="grp" x="20" y="46" width="290" height="396" rx="12"/>
+  <text x="34" y="66" class="s">IN EACH ROOM (up to 3 rooms)</text>
+  <rect class="hw" x="36" y="80" width="126" height="64" rx="8"/>
+  <text x="46" y="102" class="h">BME680</text><text x="46" y="119" class="s">temperature,</text><text x="46" y="133" class="s">humidity, pressure</text>
+  <rect class="hw" x="178" y="80" width="116" height="64" rx="8"/>
+  <text x="188" y="102" class="h">Sharp dust</text><text x="188" y="119" class="s">dust voltage</text><text x="188" y="133" class="s">(analog)</text>
+  <rect class="box" x="36" y="186" width="258" height="74" rx="8"/>
+  <text x="48" y="210" class="h">ESP32-S3 board</text><text x="48" y="229" class="s">thin firmware: sends raw values only,</text><text x="48" y="245" class="s">the central computer decides</text>
+  <rect class="out" x="36" y="302" width="258" height="50" rx="8"/>
+  <text x="48" y="325" class="h">Local alarm: LED and buzzer</text><text x="48" y="342" class="s">level 0 off, 1 LED, 2 LED and buzzer</text>
+  <rect class="hw" x="36" y="384" width="258" height="44" rx="8"/>
+  <text x="48" y="404" class="h">USB camera</text><text x="48" y="420" class="s">one picture every 5 s, person yes or no</text>
+  <path class="ln" d="M99 144 L99 186"/>
+  <path class="ln" d="M236 144 L236 186"/>
+  <path class="ln" d="M165 260 L165 302"/>
+
+  <rect class="grp" x="340" y="46" width="370" height="396" rx="12"/>
+  <text x="354" y="66" class="s">CENTRAL COMPUTER (laptop now, Jetson Orin Nano later)</text>
+  <rect class="box" x="356" y="80" width="338" height="64" rx="8"/>
+  <text x="368" y="102" class="h">serial_transport, serial_parser, dust</text><text x="368" y="120" class="s">read lines, sort them, work out the dust estimate;</text><text x="368" y="135" class="s">send ALARM lines back to the board</text>
+  <rect class="box" x="356" y="170" width="338" height="86" rx="8"/>
+  <text x="368" y="192" class="h">monitor.py (one runner for each room)</text><text x="368" y="211" class="s">patient and system limits, sustained timers,</text><text x="368" y="226" class="s">fault checks every 5 s, occupancy rule,</text><text x="368" y="241" class="s">alarm level, calibration state file</text>
+  <rect class="box" x="356" y="282" width="162" height="64" rx="8"/>
+  <text x="366" y="304" class="h">occupancy.py</text><text x="366" y="321" class="s">YOLOX person check,</text><text x="366" y="335" class="s">no frame saved</text>
+  <rect class="box" x="532" y="282" width="162" height="64" rx="8"/>
+  <text x="542" y="304" class="h">alarm.py</text><text x="542" y="321" class="s">level, silence,</text><text x="542" y="335" class="s">board confirmation</text>
+  <path class="lb" d="M294 223 L320 223 L320 112 L356 112"/>
+  <path class="ln" d="M525 144 L525 170"/>
+  <path class="ln" d="M437 282 L437 256"/>
+  <path class="ln" d="M613 256 L613 282"/>
+  <path class="ln" d="M294 406 L322 406 L322 314 L356 314"/>
+
+  <rect class="box" x="740" y="80" width="200" height="86" rx="8"/>
+  <text x="752" y="102" class="h">SQLite, a file per room</text><text x="752" y="121" class="s">readings kept 30 days,</text><text x="752" y="136" class="s">events kept 90 days,</text><text x="752" y="151" class="s">patient limits file</text>
+  <rect class="box" x="740" y="196" width="200" height="130" rx="8"/>
+  <text x="752" y="218" class="h">dashboard.py (Flask)</text><text x="752" y="237" class="s">127.0.0.1:5000</text><text x="752" y="255" class="s">All rooms page, 5 pages</text><text x="752" y="270" class="s">for each room, silence,</text><text x="752" y="285" class="s">acknowledge, limits,</text><text x="752" y="303" class="s">red "not watched" cover</text>
+  <rect class="box" x="740" y="356" width="200" height="62" rx="8"/>
+  <text x="752" y="378" class="h">Online access (opt-in)</text><text x="752" y="397" class="s">Cloudflare tunnel, PIN sign-in,</text><text x="752" y="411" class="s">view and basic controls</text>
+  <path class="ln" d="M694 213 L717 213 L717 123 L740 123"/>
+  <path class="lb" d="M840 166 L840 196"/>
+  <path class="lb" d="M840 326 L840 356"/>
+
+  <text x="20" y="470" class="h" font-size="12">How to read it</text>
+  <text x="20" y="489" class="s">Yellow: sensors and camera. Grey: software. Red: local alarm. Dotted frames: where each part runs.</text>
+  <text x="20" y="506" class="s">The monitor and the dashboard are two programs. They share the SQLite files. The dashboard can stop while monitoring goes on.</text>
+  <text x="20" y="523" class="s">Rooms 2 and 3 can be simulated boards (simulated_input.py). The demo mode runs all of this with no hardware.</text>
+  <text x="20" y="540" class="s">Communication, sensor and limit alerts stay separate. Only limit alerts sound the buzzer.</text>
+</svg>

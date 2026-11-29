@@ -1,0 +1,204 @@
+{"type": "bsec_state_request", "bsec_version": "2.6.1.0"}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 55}}
+{"type": "dust", "sensor_mv": 920}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 58}}
+{"type": "dust", "sensor_mv": 923}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 61}}
+{"type": "dust", "sensor_mv": 926}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 64}}
+{"type": "dust", "sensor_mv": 929}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 67}}
+{"type": "dust", "sensor_mv": 932}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 55}}
+{"type": "dust", "sensor_mv": 935}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 58}}
+{"type": "dust", "sensor_mv": 938}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 61}}
+{"type": "dust", "sensor_mv": 941}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 64}}
+{"type": "dust", "sensor_mv": 944}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 0, "run_in_status": 0, "iaq_accuracy": 0, "iaq": 67}}
+{"type": "dust", "sensor_mv": 947}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 1, "iaq": 55}}
+{"type": "dust", "sensor_mv": 950}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 1, "iaq": 58}}
+{"type": "dust", "sensor_mv": 953}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 1, "iaq": 61}}
+{"type": "dust", "sensor_mv": 956}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 1, "iaq": 64}}
+{"type": "dust", "sensor_mv": 959}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 1, "iaq": 67}}
+{"type": "dust", "sensor_mv": 962}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 965}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 968}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 971}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 974}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 977}
+{"type": "bsec_state", "accuracy": 3, "bsec_version": "2.6.1.0", "state": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebeced"}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 980}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 983}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 986}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 989}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 992}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 995}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 998}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1001}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1004}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1007}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1010}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1013}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1016}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1019}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1022}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1025}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1028}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1031}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1034}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1037}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1040}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1043}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1046}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1049}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1052}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1055}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1058}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1061}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1064}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1067}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1070}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1073}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1076}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1079}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1082}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1085}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1088}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1091}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1094}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 1097}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 920}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 923}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 926}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 929}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 932}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 935}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 938}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 941}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 944}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 182}}
+{"type": "dust", "sensor_mv": 947}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 950}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 953}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 956}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 959}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1600}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1022}
+{"type": "reading", "temp_c": 24, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1025}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 58}}
+{"type": "dust", "sensor_mv": 1028}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 61}}
+{"type": "dust", "sensor_mv": 1031}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 64}}
+{"type": "dust", "sensor_mv": 1034}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 67}}
+{"type": "dust", "sensor_mv": 1037}
+{"type": "reading", "temp_c": 31, "humidity_pct": 48, "pressure_hpa": 1008, "gas_ohms": 12000, "bsec": {"stabilization_status": 1, "run_in_status": 1, "iaq_accuracy": 3, "iaq": 55}}
+{"type": "dust", "sensor_mv": 1040}

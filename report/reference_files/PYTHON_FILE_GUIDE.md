@@ -67,6 +67,8 @@ Closing the dashboard does not stop monitoring.
 | `tools/occupancy_bench.py` | Captures live webcam frames, one per second, and prints the YOLOX result and top score per frame (and HOG and MediaPipe results for comparison). Stores no frame. |
 | `tools/mediapipe_person.py` | MediaPipe person detector on `cv2.dnn`. Used by the bench only. No production module imports it. |
 | `tools/sensor_check.py` | Read-only bench check of the board's serial lines for a set time. Prints PASS, FAIL, NOT SEEN or INFO for readings, gas change, dust input, Bosch accuracy and BSEC state lines. Refuses to run when another program holds the port. |
+| `tools/make_sample_data.py` | Writes `data/serial_sample.txt`: the serial lines of the simulated board on a fake clock. No hardware. |
+| `tools/make_results_figure.py` | Draws `report/figures/results_stress.svg` from the stress-run numbers, with the standard library only. |
 
 ## Test files
 
@@ -95,6 +97,7 @@ Closing the dashboard does not stop monitoring.
 | `tests/test_alarm.py` | Checks alarm levels, command timing, confirmation, timeout, failed sends, reconnect, silence, and events. |
 | `tests/test_bsec_state.py` | Checks the BSEC state lines in the parser, that they do not reset the communication timer, the file write and rename, missing, damaged and mismatched files, one reply per request, the logged events, the simulated board, the System page row, and an impossible `saved_at` time. |
 | `tests/test_sensor_check.py` | Checks the sensor check tool: line counting, each check result, the stuck gas value, the dust floor, the port-holder check and the printed report. |
+| `tests/test_sample_data.py` | Checks that every line of `data/serial_sample.txt` is a known message and that the file matches the generator. |
 | `tests/test_person_detector.py` | Checks the model file and hash check, the YOLOX decoding, the threshold and the person class. |
 | `tests/test_occupancy_rule.py` | Checks entry confirmation, the hold, camera failure, the progress counts and the manual hold start. |
 | `tests/test_occupancy_override.py` | Checks request parsing, expiry, the events and the camera hold start. |
