@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 int main() {
   assert(ROOM_BUS_RESTART_AFTER_MS == 10000);
@@ -35,6 +36,21 @@ int main() {
   const uint32_t restartNearEnd = UINT32_MAX - 9999;   // 10000 ms before the wrap.
   assert(!roomBusRestartDue(19999, nearEnd - 30000, restartNearEnd, true));  // 29999 ms.
   assert(roomBusRestartDue(20000, nearEnd - 30000, restartNearEnd, true));   // 30000 ms.
+
+  // Restart line: SDA level before the reset, then the reset result.
+  char line[128];
+  assert(formatBusRestartLine(line, sizeof(line), true, ROOM_BUS_RESET_OK));
+  assert(std::strcmp(line,
+      "{\"type\":\"error\",\"message\":\"i2c_bus_restarted\",\"sda_low\":true,"
+      "\"bus_reset\":\"ok\"}") == 0);
+  assert(formatBusRestartLine(line, sizeof(line), false, ROOM_BUS_RESET_FAILED));
+  assert(std::strstr(line, "\"sda_low\":false,\"bus_reset\":\"failed\"}") != nullptr);
+  assert(formatBusRestartLine(line, sizeof(line), false, ROOM_BUS_RESET_NO_BUS));
+  assert(std::strstr(line, "\"bus_reset\":\"no_bus\"}") != nullptr);
+  // Too small a buffer: false and an empty string.
+  assert(!formatBusRestartLine(line, 20, true, ROOM_BUS_RESET_OK));
+  assert(line[0] == '\0');
+  assert(!formatBusRestartLine(nullptr, 100, true, ROOM_BUS_RESET_OK));
 
   std::puts("test_bus_recovery: all passed");
   return 0;

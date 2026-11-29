@@ -20,12 +20,10 @@ constexpr int ROOM_DUST_LED_PIN = 4;    // Drives sensor pin 3 (LED); see below.
 // on when GPIO4 is LOW. Set false for the NPN low-side driver of
 // report/design_notes/SHARP_DUST_INTEGRATION.md (LED on when GPIO4 is HIGH).
 constexpr bool ROOM_DUST_LED_ACTIVE_LOW = true;
-// Alarm LED: the onboard RGB LED (user decision, 20 November 2026; no external LED).
-// LED_BUILTIN is GPIO48 on the default ESP32-S3 variant. digitalWrite HIGH lights it
-// white and LOW turns it off, through the core's RGB LED support.
-// Not checked on the board: some ESP32-S3 DevKitC-1 v1.1 boards have the RGB LED on
-// GPIO38, and some clone boards need the "RGB" solder pad closed.
-constexpr int ROOM_ALARM_LED_PIN = LED_BUILTIN;
+// Alarm LED: red 5 mm LED on GPIO10 through 220 ohm, anode on the pin, active high
+// (user, 29 November 2026). The onboard RGB LED is not used and stays off.
+constexpr int ROOM_ALARM_LED_PIN = 10;
+constexpr bool ROOM_ALARM_LED_ACTIVE_HIGH = true;
 // Buzzer: HW-508 module on GPIO13 (user, 29 November 2026). The module needs a
 // PWM tone, not a steady level. The LEDC peripheral makes a square wave at
 // ROOM_BUZZER_TONE_HZ with 50 % duty while the buzzer is on, and 0 % duty
@@ -55,13 +53,6 @@ constexpr unsigned long ROOM_NO_MEASUREMENT_MS = 2 * ROOM_LP_INTERVAL_MS;
 // Serial bytes read for alarm commands in one loop pass. A command is 8 or 9
 // bytes. The rest stays in the driver's receive buffer for the next pass.
 constexpr unsigned ROOM_ALARM_MAX_BYTES_PER_PASS = 64;
-
-// With no valid alarm command for this long, the alarm LED blinks (on and off
-// for ROOM_ALARM_BLINK_HALF_PERIOD_MS each). The buzzer keeps its last state.
-constexpr unsigned long ROOM_ALARM_LINK_TIMEOUT_MS = 30000;
-constexpr unsigned long ROOM_ALARM_BLINK_HALF_PERIOD_MS = 1000;
-static_assert(ROOM_ALARM_BLINK_HALF_PERIOD_MS > 0,
-              "The blink half period divides the elapsed time; it must not be 0");
 
 // The board sends its BSEC state to the host at IAQ accuracy 3: once when it
 // first reaches 3 after start, then at this interval while it stays 3.

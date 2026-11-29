@@ -147,3 +147,12 @@ def test_malformed_alarm_reply_is_ignored(payload):
 def test_bsec_state_lines_are_their_own_record_types(line, kind):
     result = parse_serial_line(line)
     assert result.kind == kind and result.measurements is None
+
+
+def test_bus_restart_line_with_sda_low_and_reset_result_is_a_sensor_error():
+    line = ('{"type":"error","message":"i2c_bus_restarted",'
+            '"sda_low":true,"bus_reset":"ok"}')
+    result = parse_serial_line(line)
+    assert result.kind == "sensor_error"
+    assert result.message == "i2c_bus_restarted"
+    assert result.measurements is None

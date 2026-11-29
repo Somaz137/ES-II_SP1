@@ -31,7 +31,7 @@ Check this setting again if you change the sensor breakout.
 
 ## Wiring (ESP32-S3)
 
-The user decided these pins. They are not checked against the physical board. On 20 November 2026 the user decided that no external alarm LED and no buzzer are connected; the onboard RGB LED is the alarm LED. All are named constants in bsec_board_config.h.
+The user decided these pins. They are not checked against the physical board. On 29 November 2026 the user decided on a red 5 mm alarm LED on GPIO10. The onboard RGB LED is not used and stays off. All are named constants in bsec_board_config.h.
 
 | Function | GPIO | Constant | Note |
 |---|---|---|---|
@@ -39,13 +39,13 @@ The user decided these pins. They are not checked against the physical board. On
 | BME680 SCL | GPIO8 | ROOM_I2C_SCL_PIN | Changed from GPIO9 on 29 November 2026 to match the wiring (I2C scan). |
 | Dust analog input (Vo through 2:1 divider) | GPIO5 | ROOM_DUST_ADC_PIN | ADC1 channel 4 |
 | Dust LED drive (sensor pin 3, wired directly) | GPIO4 | ROOM_DUST_LED_PIN | LOW turns the sensor LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW` sets the polarity: `true` for this direct wiring, `false` for the NPN driver of [the dust integration guide](../../report/design_notes/SHARP_DUST_INTEGRATION.md). Push-pull output; off is HIGH (3.3 V) |
-| Alarm LED (onboard RGB LED, `LED_BUILTIN`) | GPIO48 by default | ROOM_ALARM_LED_PIN | HIGH lights it white through the core's RGB LED support. Lit white and turned off as commanded on the bench (20 November 2026) |
+| Alarm LED (red 5 mm, GPIO10 to 220 ohm to LED anode, cathode to GND) | GPIO10 | ROOM_ALARM_LED_PIN | Active high: HIGH lights it (about 6 mA at 3.3 V). `ROOM_ALARM_LED_ACTIVE_HIGH` sets the polarity. User decision 29 November 2026; not yet checked on the bench |
 | Buzzer module signal (HW-508) | GPIO13 | ROOM_BUZZER_PIN | Connected 29 November 2026. PWM tone at ROOM_BUZZER_TONE_HZ (1700 Hz), 50 % duty |
 
 Connect all grounds together. Use the breakout documentation to identify the BME680 power terminal.
 The dust circuit is in [SHARP_DUST_INTEGRATION.md](../../report/design_notes/SHARP_DUST_INTEGRATION.md).
 
-The alarm LED is `LED_BUILTIN` from the esp32 core's ESP32-S3 variant. In core 3.3.12, `digitalWrite` on this pin sends white at `RGB_BRIGHTNESS` (64) for HIGH and off for LOW to the addressable RGB LED on GPIO48. Some ESP32-S3 DevKitC-1 v1.1 boards have the RGB LED on GPIO38, and some clone boards need the "RGB" solder pad closed. On this board the default worked: on 20 November 2026 the LED lit white for `ALARM,1` and `ALARM,2` and turned off for `ALARM,0`.
+The alarm LED is a red 5 mm LED on GPIO10, driven through a 220 ohm resistor (CR-9, 29 November 2026). The onboard RGB LED is not used and stays off. The Jetson move will need a transistor, because the Jetson pins give less current.
 
 The HW-508 buzzer needs a tone, not a steady level (user, 29 November 2026). The firmware drives GPIO13 with the ESP32 LEDC PWM output: 1700 Hz at 50 % duty while the buzzer is on, 0 % duty (pin LOW) while it is off. If `ledcAttach` fails at start, the buzzer stays silent.
 
@@ -106,8 +106,8 @@ After flashing:
 4. Check the dust LED pulse width (0.32 ms), the sampling point (0.28 ms) and the 10 ms period on an oscilloscope. Check the accepted and rejected sample counts.
 5. Done on 20 November 2026: opening the CH343 serial port does not reset the board.
 6. With native USB: check what happens to readings when the laptop stops reading the port.
-7. Link-lost fallback: stop `monitor.py`. Check that the LED blinks (1 s on, 1 s off) after about 30 s and that the buzzer keeps its last state. Start `monitor.py` again and check that its next command stops the blink. Partly done on 20 November 2026: the user saw the blink start after 30 s with no command and saw the next command stop it. Still open: the buzzer part (buzzer connected 29 November 2026, not checked in this test).
-8. Done on 20 November 2026 (moved here from the before-wiring list): `ALARM,1` lights the onboard RGB LED white and `ALARM,0` turns it off. No external alarm LED is connected, so there is no LED resistor to check.
+7. Removed on 29 November 2026 (CR-17): the board has no link-lost watch. It keeps the last commanded level with no time limit.
+8. External red LED (CR-9): `ALARM,0` turns the LED on GPIO10 off, `ALARM,1` and `ALARM,2` turn it on. Not yet checked on the bench. Earlier, on 20 November 2026, the onboard RGB LED lit white as commanded.
 9. Dust readings. FAIL on 20 November 2026: every reading was `dust_input_at_zero` (GPIO5 reads 0 V). The code reads the right pin.
    Fixed on 25 November 2026, by polarity. A diagnostic showed that GPIO4 drives sensor pin 3 directly, so LOW turns the LED on. The firmware assumed an NPN driver and turned the LED off for every sample. With `ROOM_DUST_LED_ACTIVE_LOW = true` (`49029f2`): PASS, 60 of 60 dust records, 892.7 to 1135.0 mV sensor side (mean 1018.9 mV), 0 `dust_input_at_zero`. Still open: the GPIO4 voltage and current with a meter, and the LED timing (item 4).
 10. Monitor and dashboard. Pass on 20 November 2026: `monitor.py` raised the dust fault at 120 s and sent level 1, and the board confirmed it (the user saw the LED white). All five dashboard pages and `/api/room` returned HTTP 200.
@@ -154,8 +154,8 @@ The host sends `ALARM,0` (LED and buzzer off), `ALARM,1` (LED only) or `ALARM,2`
 - `loop()` reads at most 64 bytes per pass with `pumpAlarmInput`. It never waits for input. It runs even when the BME680 failed to start.
 - Each valid command sets the outputs and prints one reply. Malformed lines get no reply.
 - The buzzer gets a steady 1700 Hz tone while it is on. There is no beep pattern.
-- Link-lost fallback: when no valid command arrives for 30 s (`ROOM_ALARM_LINK_TIMEOUT_MS`), the LED blinks, 1 s on and 1 s off (`ROOM_ALARM_BLINK_HALF_PERIOD_MS`). The buzzer keeps its last commanded state. The timer starts at boot, and only a valid `ALARM` command resets it; malformed lines do not. The next valid command ends the blink. The board prints no line for this. The host normally sends a command every 5 s (`fault_check_interval_s`). Implemented on 20 November 2026. On the bench the same day the user saw the blink start after 30 s and stop at the next command (after-flashing item 7).
-- `refreshAlarmOutputs()` is the only function that writes the LED and buzzer pins. `setup()`, each valid command and each `loop()` pass call it. It computes the outputs with `alarmOutputsAt` and writes the pins only when they change.
+- No link-lost watch (CR-17, 29 November 2026). The board keeps the last commanded level with no time limit, and the LED does not blink. The host still sends the level every 5 s (`fault_check_interval_s`), which corrects the level after a board restart.
+- `refreshAlarmOutputs()` is the only function that writes the LED and buzzer pins. `setup()`, each valid command and each `loop()` pass call it. It computes the outputs with `alarmOutputs` and writes the pins only when they change.
 
 ## Serial behavior
 
@@ -193,7 +193,7 @@ Initialization failures keep reporting their error until a bus restart succeeds.
 I2C bus restart (added 25 November 2026; compiled and host-tested; on the board since 25 November 2026. It recovered the BME680 once and failed the second time, see hardware checklist item 12). A diagnostic on 25 November 2026 showed the BME680's I2C bus stop answering after the first `bme68x_init` (rc -2 for about 27 s), and `Wire.end()` + `Wire.begin()` restored it at once. The firmware now restarts the bus by elapsed time (`roomBusRestartDue` in `bus_recovery.h`):
 
 - With no valid reading, and no successful sensor start, for 10 s (`ROOM_BUS_RESTART_AFTER_MS`, more than three LP intervals), `loop()` calls `restartRoomBus()`. While the readings stay missing, it restarts at most once every 30 s (`ROOM_BUS_RESTART_INTERVAL_MS`). A sensor that fails to start at boot is restarted 10 s after `setup()`, then at most every 30 s.
-- Before the restart, a running sensor copies its BSEC state to RAM with `getState`. The board prints `{"type":"error","message":"i2c_bus_restarted"}` once per restart, then calls `Wire.end()` and `startRoomSensor()` (`Wire.begin`, `begin` at 0x76 then 0x77, `setConfig`, state restore, `updateSubscription`, callback; the same function `setup()` uses).
+- Before the restart, a running sensor copies its BSEC state to RAM with `getState`. The board reads the SDA level, then resets the bus with the ESP-IDF function `i2c_master_bus_reset()` (bus handle from `i2cBusHandle(0)`). Core 3.3.12 does no bus clear in `Wire.begin()`. The board prints `{"type":"error","message":"i2c_bus_restarted","sda_low":<true|false>,"bus_reset":"<ok|failed|no_bus>"}` once per restart. `sda_low` is the SDA level before the reset (true: the BME680 held SDA low). `bus_reset` is the result of the reset (`no_bus`: the core had no bus handle). The ESP-IDF header does not say that the reset sends 9 clock pulses; check this on the bench. Then the board calls `Wire.end()` and `startRoomSensor()` (`Wire.begin`, `begin` at 0x76 then 0x77, `setConfig`, state restore, `updateSubscription`, callback; the same function `setup()` uses).
 - The state restore uses the RAM copy with `setState` when one is held and prints `{"type":"bsec_state_restored","ok":true|false}`. Without a RAM copy (the sensor was not running, or `getState` failed) it asks the host as at boot (`bsec_state_request`, up to 10 s wait, ALARM lines applied during the wait). A RAM copy stays held until a start succeeds.
 - The existing error lines are unchanged. Calling `Bsec2::begin()`, `setConfig()` and `updateSubscription()` again on the same object is safe in bsec2 1.10.2610: `begin()` reuses the BSEC instance memory and calls `bsec_init`, which clears the algorithm state, so the restore after `setConfig` puts the calibration back.
 
@@ -261,12 +261,12 @@ Four days describes baseline history, not a required warm-up wait.
 
 - room_environment_safety_control_bme680.ino handles BSEC setup (`startRoomSensor`), the I2C bus restart (`restartRoomBus`), callbacks, errors, the alarm outputs and the BSEC state request, restore and save.
 - bus_recovery.h holds the pure I2C bus restart rule `roomBusRestartDue` and its constants (10 s without a valid reading, then at most one restart per 30 s; wrap-safe). Pure C++11, no Arduino dependency.
-- bsec_board_config.h contains the chip check, all board pins, the buzzer polarity, serial speed, supply selection, reporting intervals, the alarm read bound, the alarm link timeout and blink period, the BSEC state save period (6 hours) and the restore wait (10 s).
+- bsec_board_config.h contains the chip check, all board pins, the buzzer polarity, serial speed, supply selection, reporting intervals, the alarm read bound, the BSEC state save period (6 hours) and the restore wait (10 s).
 - bsec_serial_format.h converts scalar values and status fields to JSON.
 - sharp_dust.h runs experimental Sharp dust acquisition on GPIO4 (LED drive) and GPIO5 (analog input) and reports raw voltage records.
 - sharp_dust_limits.h holds the pure dust sample rule: timing window, ADC limit 2750 mV, the 2:1 divider and `dustLedLevel` (LED logic level from the wanted state and the polarity).
 - host_command.h reads host lines (`ALARM,<0|1|2>`, `BSEC_STATE,<hex>` of up to 238 bytes, `BSEC_STATE,NONE`) into a fixed 512-byte buffer, formats a BSEC state as hex and holds the state-save rule (accuracy 3, then once per period). Pure C++11, no Arduino dependency, no dynamic allocation.
-- alarm_command.h is the local alarm command core: line parser on top of host_command.h, level to LED and buzzer, link-lost check and LED blink, polarity helper, bounded serial pump and reply formatter. Pure C++11, no Arduino dependency, no dynamic allocation.
+- alarm_command.h is the local alarm command core: line parser on top of host_command.h, level to LED and buzzer, polarity helper, bounded serial pump and reply formatter. Pure C++11, no Arduino dependency, no dynamic allocation.
 - tests/test_bsec_serial_format.cpp, tests/test_alarm_command.cpp, tests/test_sharp_dust_limits.cpp, tests/test_host_command.cpp and tests/test_bus_recovery.cpp run without a board. Build and run each on Linux, for example `g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_alarm_command.cpp -o /tmp/test_alarm_command && /tmp/test_alarm_command`. The first three passed with no warnings on 15 November 2026 and again on 20 November 2026; all four passed with no warnings on 20 November 2026 after host_command.h was added; all five passed with no warnings on 25 November 2026 after bus_recovery.h was added.
 
 ## Verification status
@@ -283,7 +283,7 @@ Four days describes baseline history, not a required warm-up wait.
 - Completed on 25 November 2026, after the dust LED polarity fix (`ROOM_DUST_LED_ACTIVE_LOW`): all four host tests (the dust test now checks `dustLedLevel`), no warnings, and compilation with the 16 MB options and `CDCOnBoot=default`, `--warnings all`, no warnings (397210 bytes flash, 30200 bytes global RAM). No upload at that step.
 - Completed on 25 November 2026, after the I2C bus restart (`bus_recovery.h`, `startRoomSensor`, `restartRoomBus`): all five host tests with g++ 11.4.0, no warnings, and compilation with the 16 MB options and `CDCOnBoot=default`, `--warnings all`, no warnings (397546 bytes flash, 30448 bytes global RAM). No upload at that step.
 - Completed on 25 November 2026: upload of `f1a9dee` (397210 bytes, all four hashes verified) and of `49029f2` (397546 bytes flash, 30448 bytes globals, all four hashes verified). `src/tools/sensor_check.py` after the `49029f2` flash: readings PASS, dust PASS, gas FAIL (heater fault).
-- Pending: the rest of the hardware checklist, including the buzzer output, a working gas reading and a meaningful `iaq` field (gas fails at the Bosch heater temperature, 25 November), the BSEC restore from the laptop file, and the BME680 drop-outs that the I2C bus restart did not always recover (25 November).
+- Pending: a bench check of the GPIO10 LED and of the bus reset (29 November 2026, CR-6, CR-9, CR-17; code and host tests done, not flashed). Pending: the rest of the hardware checklist, including the buzzer output, a working gas reading and a meaningful `iaq` field (gas fails at the Bosch heater temperature, 25 November), the BSEC restore from the laptop file, and the BME680 drop-outs that the I2C bus restart did not always recover (25 November).
 - Pending: a bench check of a real dust disconnect. The host floor rule is implemented (before-wiring item 8). On 20 November every reading was `dust_input_at_zero` (wrong LED polarity, found on 25 November) and the monitor raised the dust fault at 120 s.
 - Pending: check that an invalid supply value fails with the supply-selection message.
 - Pending: check startup, missing-data and read-failure error reporting on the board.

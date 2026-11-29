@@ -8,6 +8,7 @@
 // and the BSEC callback, which runs inside roomSensor.run()). The dust task
 // never writes it. Output lines therefore never interleave. Keep it so.
 #include <Wire.h>
+#include <driver/i2c_master.h>
 #include "bsec_board_config.h"
 #include <bsec2.h>
 #include "bsec_serial_format.h"
@@ -132,7 +133,6 @@ void receiveRoomSample(const bme68xData data, const bsecOutputs outputs,
 
 AlarmLineReader roomAlarmReader;
 int roomAlarmLevel = 0;
-uint32_t roomLastCommandMs = 0;
 AlarmOutputs roomWrittenOutputs = {false, false};
 bool roomOutputsWritten = false;  // False until the first pin write.
 bool roomBuzzerReady = false;     // True after ledcAttach succeeds in setup().
@@ -140,13 +140,10 @@ bool roomBuzzerReady = false;     // True after ledcAttach succeeds in setup().
 // The only place the alarm pins are written. Writes only when the outputs
 // change, and always on the first call.
 void refreshAlarmOutputs() {
-  const uint32_t now = millis();
-  const bool lost = alarmLinkLost(now, roomLastCommandMs, ROOM_ALARM_LINK_TIMEOUT_MS);
-  const AlarmOutputs outputs =
-      alarmOutputsAt(roomAlarmLevel, lost, now, ROOM_ALARM_BLINK_HALF_PERIOD_MS);
+  const AlarmOutputs outputs = alarmOutputs(roomAlarmLevel);
   if (roomOutputsWritten && outputs.led == roomWrittenOutputs.led &&
       outputs.buzzer == roomWrittenOutputs.buzzer) return;
-  digitalWrite(ROOM_ALARM_LED_PIN, outputs.led ? HIGH : LOW);
+  digitalWrite(ROOM_ALARM_LED_PIN, alarmDriveLevel(outputs.led, ROOM_ALARM_LED_ACTIVE_HIGH) ? HIGH : LOW);
   if (roomBuzzerReady) ledcWrite(ROOM_BUZZER_PIN, outputs.buzzer ? ROOM_BUZZER_ON_DUTY : 0);
   roomWrittenOutputs = outputs;
   roomOutputsWritten = true;
@@ -157,10 +154,9 @@ void sendAlarmReply(int level) {
   if (formatAlarmReply(reply, sizeof(reply), level)) Serial.println(reply);
 }
 
-// Called only for a valid command, so only a valid command resets the link timer.
+// Called only for a valid command. The level stays until the next valid command.
 void applyAlarmLevel(int level) {
   roomAlarmLevel = level;
-  roomLastCommandMs = millis();
   refreshAlarmOutputs();
   sendAlarmReply(level);
 }
@@ -304,7 +300,16 @@ bool startRoomSensor() {
 // When the sensor is not running, an earlier copy stays held.
 void restartRoomBus() {
   if (roomConfigured) roomStateHeld = roomSensor.getState(roomHeldState);
-  Serial.println("{\"type\":\"error\",\"message\":\"i2c_bus_restarted\"}");
+  // Core 3.3.12: Wire.begin() does no bus clear. Read SDA, then reset the bus
+  // with the ESP-IDF master driver before the restart (CR-6).
+  const bool sdaLow = digitalRead(ROOM_I2C_SDA_PIN) == LOW;
+  RoomBusResetResult reset = ROOM_BUS_RESET_NO_BUS;
+  i2c_master_bus_handle_t handle = static_cast<i2c_master_bus_handle_t>(i2cBusHandle(0));
+  if (handle != nullptr) {
+    reset = i2c_master_bus_reset(handle) == ESP_OK ? ROOM_BUS_RESET_OK : ROOM_BUS_RESET_FAILED;
+  }
+  char line[128];
+  if (formatBusRestartLine(line, sizeof(line), sdaLow, reset)) Serial.println(line);
   Wire.end();
   startRoomSensor();
   roomRestartedOnce = true;
@@ -312,7 +317,6 @@ void restartRoomBus() {
 }
 
 void setup() {
-  roomLastCommandMs = millis();
   // Alarm outputs off before anything slow runs.
   pinMode(ROOM_ALARM_LED_PIN, OUTPUT);
   // The buzzer tone runs on LEDC. If the attach fails, the pin stays LOW (silent).

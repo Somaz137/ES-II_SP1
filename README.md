@@ -109,7 +109,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/static/` | `room.js` (page logic), `chart.js` (the project's own SVG line charts), `room.css`. | You change page behaviour or style. |
 | `src/firmware/` | The ESP32-S3 sketch, its headers and host tests. See the [firmware guide](src/firmware/README.md). | You change or flash the board. |
 | `src/firmware/*.ino` | The sketch: BSEC set-up, readings, errors, dust report, alarm outputs, BSEC state, I2C bus restart. | You change board behaviour. |
-| `src/firmware/*.h` | `bsec_board_config.h` (pins, polarity, intervals, the 3.3 V supply `ROOM_BME680_SUPPLY_MV`, the chip check that rejects any chip but the ESP32-S3), `bus_recovery.h` (I2C restart after 10 s with no valid reading, at most every 30 s), `alarm_command.h` (command parsing, bounded serial read, LED and buzzer mapping, reply), `host_command.h` (host lines `ALARM` and `BSEC_STATE` in a fixed buffer, and the BSEC state-save rule), `bsec_serial_format.h`, `sharp_dust.h`, `sharp_dust_limits.h` (dust sample rule shared with a host test). | You change one board rule. |
+| `src/firmware/*.h` | `bsec_board_config.h` (pins, polarity, intervals, the 3.3 V supply `ROOM_BME680_SUPPLY_MV`, the chip check that rejects any chip but the ESP32-S3), `bus_recovery.h` (I2C restart after 10 s with no valid reading, at most every 30 s, and the restart line with `sda_low`), `alarm_command.h` (command parsing, bounded serial read, LED and buzzer mapping, reply), `host_command.h` (host lines `ALARM` and `BSEC_STATE` in a fixed buffer, and the BSEC state-save rule), `bsec_serial_format.h`, `sharp_dust.h`, `sharp_dust_limits.h` (dust sample rule shared with a host test). | You change one board rule. |
 | `src/firmware/tests/` | Five C++ host tests, built with g++ on Linux (no board). | You change a header. |
 | `src/tools/sensor_check.py` | Read-only bench check of the board's serial lines: readings, gas change, dust input. | You test the board. |
 | `src/tools/read_sensor.py` | Prints the board's records from a serial port. | You want raw lines. |
@@ -197,7 +197,7 @@ Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
 - The host sends `ALARM,<level>` on each change and again at each fault check (every 5 s), so a board reset is corrected.
 - "Silence alarm" on the dashboard stops the buzzer for the limit alerts shown. The LED stays on. A new limit alert sounds again. The silence is logged.
 - The dashboard shows the alarm as confirmed, pending or unreachable. Unreachable means the port is not connected, the write failed, or no reply came in 2 s.
-- Link lost: when the board gets no valid `ALARM` command for 30 s, the LED blinks (1 s on, 1 s off). The buzzer keeps its last state. The next valid command ends the blink.
+- No link-lost watch on the board (CR-17). It keeps the last commanded level with no time limit. The host sends the level every 5 s.
 - The buzzer is an HW-508 module on GPIO13 (29 November 2026). The board drives it with a 1700 Hz PWM tone.
 
 Occupancy:
@@ -365,7 +365,7 @@ The board is an ESP32-S3 (QFN56, revision v0.2) with 16 MB flash and 8 MB embedd
 | BME680 I2C SDA / SCL | GPIO9 / GPIO8 | BME680 at address 0x76, chip id 0x61, variant 0 (diagnostic, 25 November 2026). 3.3 V supply. Pins changed on 29 November 2026 to match the wiring (I2C scan). |
 | Dust Vo (through a 2:1 divider) | GPIO5 | ADC1 channel 4. |
 | Dust LED (sensor pin 3) | GPIO4 | Wired directly. LOW turns the LED on (measured 25 November 2026). `ROOM_DUST_LED_ACTIVE_LOW = true`. Push-pull output. |
-| Alarm LED | Onboard RGB LED (`LED_BUILTIN`, GPIO48 by default) | Lit white as commanded (20 November 2026). |
+| Alarm LED | Red 5 mm LED on GPIO10 through 220 ohm, active high (29 November 2026) | Not yet checked on the bench. The onboard RGB LED stays off. |
 | Buzzer module (HW-508) | GPIO13 | 1700 Hz PWM tone at alarm level 2. |
 
 Build options: `esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=disabled,CDCOnBoot=default`. ESP32 core 3.3.12, BSEC2 1.10.2610 (algorithm 2.6.1.0), BME68x 1.3.40408, arduino-cli 1.5.1. The sketch compiles for `CDCOnBoot=default` and `CDCOnBoot=cdc`. The sensor supply is 3.3 V (`ROOM_BME680_SUPPLY_MV 3300`). Check the supply again if the breakout changes. See the [ESP32-S3 port design](report/design_notes/superpowers/specs/2026-11-15-esp32-s3-port-design.md).
@@ -374,7 +374,7 @@ The board runs the firmware in `src/firmware/` from 29 November 2026: the I2C pi
 | Item | Result on the board | Date |
 |---|---|---|
 | Serial link, alarm replies (`ALARM,0/1/2` in about 10 ms, `ALARM,9` no reply) | Pass | 17 and 20 Nov |
-| Onboard RGB LED off or white as commanded; link-lost blink after 30 s | Pass | 20 Nov |
+| Onboard RGB LED off or white as commanded; link-lost blink after 30 s (both removed on 29 Nov: CR-9, CR-17) | Pass | 20 Nov |
 | Monitor dust fault at 120 s with level 1 confirmed; five dashboard pages and `/api/room` HTTP 200 | Pass | 20 Nov |
 | BME680 temperature, humidity and pressure every 3.0 s | Pass (58 readings in 180 s) | 25 Nov |
 | Dust input after the LED polarity fix | Pass: 60 of 60 records, 892.7 to 1135.0 mV sensor side, mean 1018.9 mV | 25 Nov |
@@ -494,7 +494,7 @@ The dust pins are GPIO5 (analog input) and GPIO4 (LED drive). GPIO4 drives the s
 
 The host commands a local alarm on the ESP32 over the serial link: `ALARM,0` (off), `ALARM,1` (LED only) or `ALARM,2` (LED and buzzer). The board replies `{"type":"alarm","state":<n>}` after it applies a command, and once at start-up. The levels are in [Alerts and states](#alerts-and-states).
 
-The sketch reads commands without blocking, at most 64 bytes per loop pass. It drives the onboard RGB LED (GPIO48 by default) and GPIO7 (buzzer module) with a steady level. The buzzer polarity is one constant, `ROOM_BUZZER_ACTIVE_HIGH`, default active high, not verified. Alarm failures never delay readings, fault checks or the status. In the demo the simulated board echoes each command.
+The sketch reads commands without blocking, at most 64 bytes per loop pass. It drives a red LED on GPIO10 (active high) and the buzzer module on GPIO13 (a 1700 Hz tone). The onboard RGB LED stays off. Alarm failures never delay readings, fault checks or the status. In the demo the simulated board echoes each command.
 
 ## Bosch calibration state
 
@@ -587,7 +587,7 @@ Firmware configuration commands remain future work.
 - In a room without a camera, Automatic occupancy stays "No camera configured". Limit alerts can start only while a manual "Occupied" setting applies.
 - Readings older than 30 days and events older than 90 days are deleted hourly. The event list shows the latest 50 events and pages to older ones.
 - The independent notification path is a local LED and buzzer on the ESP32, commanded by the host over USB. The LED lit as commanded on 20 November 2026. No buzzer is connected now. GPIO7 and the buzzer polarity are not checked on hardware.
-- When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. After 30 s without a valid command the board blinks the LED and keeps the buzzer in its last state. The blink was seen on the bench on 20 November 2026. The buzzer part is not checked.
+- When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. The board keeps the last level with no time limit and does not blink.
 - With the direct dust LED wiring, GPIO4 is not yet an output during reset and boot, before `beginDust()` runs. The GPIO4 voltage and current are not measured.
 - The dust estimate uses a typical sensitivity and an automatic baseline. It is not PM2.5, an official index or a calibrated concentration. It is not checked against a reference instrument.
 - The air quality index comes from the dust estimate with the EPA PM2.5 table. The dust sensor is not a true PM2.5 sensor, and the estimate is not checked against a reference.

@@ -2,8 +2,15 @@
 // g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_alarm_command.cpp
 #include "../alarm_command.h"
 #include <cassert>
+#include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <string>
+// The board config checks for an ESP32-S3 build; fake it for the host.
+#define ARDUINO_ARCH_ESP32 1
+#define CONFIG_IDF_TARGET_ESP32S3 1
+#include "../bsec_board_config.h"
 
 // Minimal stand-in for Arduino Serial: available() and read().
 struct FakeSerial {
@@ -117,41 +124,34 @@ int main() {
   BrokenSerial broken;
   assert(pumpAlarmInput(broken, pumpReader, 64, recordLevel) == 0);
 
-  // Link timeout: lost at exactly the timeout, in unsigned arithmetic.
-  assert(!alarmLinkLost(29999u, 0u, 30000u));
-  assert(alarmLinkLost(30000u, 0u, 30000u));
-  assert(!alarmLinkLost(130000u, 100001u, 30000u));
-  assert(alarmLinkLost(130001u, 100001u, 30000u));
-  // millis() wraps: 0xFFFFF000 to 0x00000FFF is 8191 ms, not lost.
-  assert(!alarmLinkLost(0x00000FFFu, 0xFFFFF000u, 30000u));
-  assert(alarmLinkLost(0xFFFFF000u + 30000u, 0xFFFFF000u, 30000u));
-
-  // Link lost, level 0: LED on 0-999 ms, off 1000-1999 ms, buzzer off.
-  for (uint32_t t = 0; t < 4000u; t += 250u) {
-    AlarmOutputs lost0 = alarmOutputsAt(0, true, t, 1000u);
-    assert(lost0.led == ((t / 1000u) % 2u == 0u));
-    assert(!lost0.buzzer);
+  // CR-17: no link-lost watch. The outputs depend on the level only.
+  for (int level = 0; level <= 2; ++level) {
+    const AlarmOutputs first = alarmOutputs(level);
+    for (uint32_t t = 0; t < 400000u; t += 997u) {
+      (void)t;
+      const AlarmOutputs again = alarmOutputs(level);
+      assert(again.led == first.led && again.buzzer == first.buzzer);
+    }
   }
-  assert(alarmOutputsAt(0, true, 999u, 1000u).led);
-  assert(!alarmOutputsAt(0, true, 1000u, 1000u).led);
-  assert(!alarmOutputsAt(0, true, 1999u, 1000u).led);
-  assert(alarmOutputsAt(0, true, 2000u, 1000u).led);
-  // Link lost, level 2: the LED blinks, the buzzer stays on.
-  assert(alarmOutputsAt(2, true, 500u, 1000u).led);
-  assert(!alarmOutputsAt(2, true, 1500u, 1000u).led);
-  assert(alarmOutputsAt(2, true, 500u, 1000u).buzzer);
-  assert(alarmOutputsAt(2, true, 1500u, 1000u).buzzer);
-  // Link lost, level 1: the LED blinks, the buzzer stays off.
-  assert(!alarmOutputsAt(1, true, 1500u, 1000u).led);
-  assert(!alarmOutputsAt(1, true, 1500u, 1000u).buzzer);
-  // Link up: outputs follow the level and ignore the time.
-  for (uint32_t t = 0; t < 4000u; t += 250u) {
-    AlarmOutputs steady1 = alarmOutputsAt(1, false, t, 1000u);
-    assert(steady1.led && !steady1.buzzer);
-    AlarmOutputs steady0 = alarmOutputsAt(0, false, t, 1000u);
-    assert(!steady0.led && !steady0.buzzer);
-    AlarmOutputs steady2 = alarmOutputsAt(2, false, t, 1000u);
-    assert(steady2.led && steady2.buzzer);
+  assert(!alarmOutputs(0).led && !alarmOutputs(0).buzzer);
+  assert(alarmOutputs(1).led && !alarmOutputs(1).buzzer);
+  assert(alarmOutputs(2).led && alarmOutputs(2).buzzer);
+  // The board config has the external red LED on GPIO10, active high, and no
+  // link-lost constants. The sketch and the core have no link-lost code.
+  assert(ROOM_ALARM_LED_PIN == 10);
+  assert(ROOM_ALARM_LED_ACTIVE_HIGH);
+  const char* files[] = {"src/firmware/alarm_command.h", "src/firmware/bsec_board_config.h",
+                         "src/firmware/room_environment_safety_control_bme680.ino"};
+  for (std::size_t i = 0; i < 3; ++i) {
+    std::ifstream in(files[i]);
+    assert(in.good());  // Run from the repository root.
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string body = text.str();
+    assert(body.find("LinkLost") == std::string::npos);
+    assert(body.find("LINK_TIMEOUT") == std::string::npos);
+    assert(body.find("BLINK_HALF_PERIOD") == std::string::npos);
+    assert(body.find("LED_BUILTIN") == std::string::npos);  // The onboard RGB LED stays off.
   }
 
   // Only valid commands reach the apply callback, which resets the link
