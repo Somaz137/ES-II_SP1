@@ -166,3 +166,13 @@ def test_monitor_start_with_old_system_file_prints_fix_not_traceback(tmp_path, m
     assert stop.value.code == 2
     message = capsys.readouterr().err
     assert "upper_limit: write a number or no_limit" in message and "Traceback" not in message
+
+
+def test_trends_cache_s_must_be_positive():
+    from settings import validate_runtime_settings
+
+    base = {"fault_check_interval_s": 5, "serial_retry_interval_s": 5, "serial_poll_interval_s": 0.05}
+    validate_runtime_settings({**base, "trends_cache_s": 60})
+    for bad in (0, -1, None, True):
+        with pytest.raises(ValueError, match="trends_cache_s"):
+            validate_runtime_settings({**base, "trends_cache_s": bad})

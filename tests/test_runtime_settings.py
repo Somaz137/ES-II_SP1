@@ -40,7 +40,7 @@ def test_three_key_file_loads_with_defaults(tmp_path):
     path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n")
     loaded = load_runtime_settings(path)
     assert RUNTIME_DEFAULTS == dict(reading_gap_limit_s=10, status_stale_after_s=9,
-                                    dashboard_refresh_s=5, camera_interval_s=5,
+                                    dashboard_refresh_s=5, trends_cache_s=60, camera_interval_s=5,
                                     readings_retention_days=30, events_retention_days=90, alarm_confirm_timeout_s=2,
                                     occupancy_confirm_s=120, occupancy_confirm_fraction=0.75,
                                     occupancy_hold_s=900, occupancy_override_s=900,

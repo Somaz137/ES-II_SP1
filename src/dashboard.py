@@ -20,7 +20,7 @@ from online_auth import (SECRET_FILE, LoginLimiter, check_password, new_csrf_tok
 from room_store import (DEFAULT_DB, DEMO_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
                         RoomStore, validate_label)
 from air_quality import index_buckets
-from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, load_online_settings
+from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, SYSTEM_DEFAULTS, load_online_settings
 
 
 # (endpoint, path, title) for each page, in navigation order.
@@ -31,6 +31,9 @@ PAGE_PATHS = {path for _, path, _ in PAGES}
 ALERTING_SYSTEM = ("dust_ugm3",)
 # Trend window name: (span in seconds, bucket size in seconds). Readings are kept 30 days.
 TREND_WINDOWS = {"24h": (86400, 60), "7d": (7 * 86400, 600), "30d": (30 * 86400, 3600)}
+# Windows whose trend query is slow (millions of rows) are kept for trends_cache_s seconds.
+CACHED_WINDOWS = ("7d", "30d")
+cache_clock = time.monotonic  # replaced in tests
 TUNNEL_OFF = {"state": "off", "url": None, "reason": None, "attempt": None, "attempts": None, "retry_in_s": None}
 TUNNEL_HELP = {
     "off": "The dashboard is served on this computer only. Start online access with dashboard.py --online.",
@@ -260,6 +263,7 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
     """
     app = Flask(__name__)
     store = RoomStore(path)
+    trend_cache = {}  # window -> (cached at, series)
     lifetime_s = session_hours * 3600
     if online:
         if not secret:
@@ -419,11 +423,20 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         span, bucket = TREND_WINDOWS.get(request.args.get("window", "24h"), (None, None))
         if span is None:
             abort(400)
-        series = store.trends(now, span_s=span, bucket_s=bucket)
+        window = request.args.get("window", "24h")
+        hit = trend_cache.get(window)
+        keep_s = effective_timing(status)["trends_cache_s"]
+        if window in CACHED_WINDOWS and hit and cache_clock() - hit[0] < keep_s:
+            series = dict(hit[1])
+        else:
+            series = store.trends(now, span_s=span, bucket_s=bucket)
+            if window in CACHED_WINDOWS:
+                trend_cache[window] = (cache_clock(), dict(series))
         # The index is not stored. It is worked out from the dust series, with the table the
         # monitor published, so the chart and the tile use one rule.
-        table = ((status or {}).get("air_quality") or {}).get("breakpoints")
-        series["air_quality"] = index_buckets(series["dust_ugm3"], table) if table else []
+        table = (((status or {}).get("air_quality") or {}).get("breakpoints")
+                 or SYSTEM_DEFAULTS["dust_index"]["breakpoints"])
+        series["air_quality"] = index_buckets(series["dust_ugm3"], table)
         trends = {key: {"name": name, "unit": unit, "limit_checked": limit_checked(key),
                         "estimate": key in SYSTEM_METRICS, "buckets": series[key]}
                   for key, (name, unit) in SERIES.items()}

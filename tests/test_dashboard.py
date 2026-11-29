@@ -556,7 +556,7 @@ def test_trends_has_separate_index_and_dust_series(app_store):
     from settings import SYSTEM_DEFAULTS
 
     client, store = app_store
-    now = time.time()
+    now = time.time() // 60 * 60 - 5  # both samples fall in one 1-minute bucket, whatever the clock
     table = SYSTEM_DEFAULTS["dust_index"]["breakpoints"]
     store.publish({"updated_at": now, "air_quality": {"limit": None, "breakpoints": table},
                    "dust_ugm3": {"limit": None}},
@@ -571,12 +571,12 @@ def test_trends_has_separate_index_and_dust_series(app_store):
     assert (index[0]["min"], index[0]["avg"], index[0]["max"]) == (75, 92, 112)
 
 
-def test_trends_index_is_empty_before_the_monitor_publishes_the_table(app_store):
+def test_trends_index_uses_the_system_file_table_before_the_first_status(app_store):
     client, store = app_store
     now = time.time()
     store.publish({}, [("dust_ugm3", now - 30, 22.2)], [], now)
     trends = client.get("/api/room").json["trends"]
-    assert trends["dust_ugm3"]["buckets"] and trends["air_quality"]["buckets"] == []
+    assert [b["avg"] for b in trends["air_quality"]["buckets"]] == [75]
 
 
 def test_bosch_iaq_on_system_page(app_store):
@@ -592,3 +592,39 @@ def test_air_quality_tile_shows_index_and_from_dust_note_on_overview(app_store):
     client, _ = app_store
     page = client.get("/").get_data(as_text=True)
     assert 'id="tile-air_quality"' in page and "index</span>" in page and 'id="tile-dust_ugm3"' in page
+
+
+@pytest.fixture
+def counted(app_store, monkeypatch):
+    import dashboard
+
+    calls, clock = [], [1000.0]
+    real = RoomStore.trends
+
+    def counting(self, *args, **kwargs):
+        calls.append(kwargs.get("span_s"))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(RoomStore, "trends", counting)
+    monkeypatch.setattr(dashboard, "cache_clock", lambda: clock[0])
+    return app_store[0], calls, clock
+
+
+def test_long_window_trends_cached_for_trends_cache_s(counted):
+    client, calls, clock = counted
+    for window in ("7d", "30d"):
+        calls.clear()
+        first = client.get(f"/api/room?window={window}").json["trends"]
+        clock[0] += 59
+        assert client.get(f"/api/room?window={window}").json["trends"] == first
+        assert len(calls) == 1  # the second call did not query the store
+        clock[0] += 2  # 61 s after the first call
+        client.get(f"/api/room?window={window}")
+        assert len(calls) == 2
+
+
+def test_24h_window_not_cached(counted):
+    client, calls, _ = counted
+    client.get("/api/room")
+    client.get("/api/room?window=24h")
+    assert len(calls) == 2

@@ -57,6 +57,7 @@ RUNTIME_DEFAULTS = {
     "reading_gap_limit_s": 10,
     "status_stale_after_s": 9,
     "dashboard_refresh_s": 5,
+    "trends_cache_s": 60,
     "camera_interval_s": 5,
     "readings_retention_days": 30,
     "events_retention_days": 90,

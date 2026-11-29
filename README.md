@@ -153,6 +153,7 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 | Occupancy override (`occupancy_override_s`) | 900 s | A manual setting applies for 900 s, then the camera decides again. |
 | Person confidence (`person_confidence`) | 0.5 | The lowest person score that counts as a sighting. It must be more than 0 and less than 1. |
 | Dashboard refresh (`dashboard_refresh_s`) | 5 s | The page reloads its data every 5 s. |
+| Trend cache (`trends_cache_s`) | 60 s | The 7-day and 30-day trend answers are kept for 60 s, because the 30-day query takes about 3.6 s on the laptop. The 24-hour answer is not kept. |
 | Monitor overdue (`status_stale_after_s`) | 9 s | A monitor status older than 9 s shows as "Monitor overdue". |
 | Alarm confirmation (`alarm_confirm_timeout_s`) | 2 s | With no board reply in 2 s the alarm shows as unreachable. |
 | Reading retention (`readings_retention_days`) | 30 days | The monitor deletes older readings every hour. The value must be 1 to 30. |
