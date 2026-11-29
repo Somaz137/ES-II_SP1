@@ -9,14 +9,17 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import unicodedata
 
-METRICS = {"temp_c": ("Temperature", "°C"), "humidity_pct": ("Humidity", "%"),
-           "pressure_hpa": ("Pressure", "hPa")}
+# Patient measurements: the only ones that accept a limit. Pressure is not one of them,
+# because it depends on the height of the place and on the weather.
+METRICS = {"temp_c": ("Temperature", "°C"), "humidity_pct": ("Humidity", "%")}
+# The word that says "no limit is set" in the profile file and in system.yaml.
+NO_LIMIT = "no_limit"
 # Estimates checked against system-setup limits (src/config/system.yaml), never patient limits.
 SYSTEM_METRICS = {"air_quality": ("Air quality index", ""), "dust_ugm3": ("Dust estimate", "µg/m³")}
 LIMITED = {**METRICS, **SYSTEM_METRICS}
 # Stored and charted series. Only METRICS accept patient limits. Raw gas resistance and dust
 # voltage stay stored as system details; the two estimates are stored only while current.
-SERIES = {**METRICS, "gas_ohms": ("Gas resistance", "Ω"), "dust_mv": ("Dust signal", "mV"),
+SERIES = {**METRICS, "pressure_hpa": ("Pressure", "hPa"), "gas_ohms": ("Gas resistance", "Ω"), "dust_mv": ("Dust signal", "mV"),
           **SYSTEM_METRICS}
 LABEL_MAX = 40
 EVENT_LIMIT_MAX = 200
@@ -42,6 +45,9 @@ def validate_profile(profile):
     if "label" in profile:
         validate_label(profile["label"])
     limits = profile["limits"]
+    if isinstance(limits, dict) and "pressure_hpa" in limits:
+        raise ValueError("pressure_hpa: pressure is not a patient limit. Remove the pressure_hpa entry "
+                         "from the profile.")
     if not isinstance(limits, dict) or not limits.keys() <= METRICS.keys():
         raise ValueError("Choose a supported measurement.")
     for bounds in limits.values():
@@ -54,6 +60,35 @@ def validate_profile(profile):
     validate_number(profile["hold_s"])
     if profile["hold_s"] <= 0:
         raise ValueError("Enter a positive sustained duration.")
+
+
+def read_profile_file(profile):
+    """Check a profile file in the written form and return it with only the enabled limits.
+
+    The file lists every patient measurement as [low, high] or no_limit. An old file with a
+    missing entry or null is refused, so that a limit is never off by accident.
+    """
+    limits = profile.get("limits") if isinstance(profile, dict) else None
+    if isinstance(limits, dict):
+        if "pressure_hpa" in limits:
+            raise ValueError("pressure_hpa: pressure is not a patient limit. Remove the pressure_hpa "
+                             "line from the profile file.")
+        for metric in METRICS:
+            if metric not in limits or limits[metric] is None:
+                raise ValueError(f"{metric}: write [low, high] or {NO_LIMIT} in the profile file.")
+            if limits[metric] == NO_LIMIT:
+                continue
+            if not isinstance(limits[metric], list):
+                raise ValueError(f"{metric}: write [low, high] or {NO_LIMIT} in the profile file.")
+        profile = {**profile, "limits": {m: b for m, b in limits.items() if b != NO_LIMIT}}
+    validate_profile(profile)
+    return profile
+
+
+def profile_file_form(profile):
+    """The profile as written to the file: every patient measurement, no_limit when off."""
+    limits = {metric: profile["limits"].get(metric, NO_LIMIT) for metric in METRICS}
+    return {**profile, "limits": limits}
 
 
 def validate_number(value):
@@ -127,11 +162,11 @@ class RoomStore:
                 profile = yaml.safe_load(raw)
             except yaml.YAMLError as error:
                 raise ValueError("The patient profile contains invalid YAML.") from error
-        validate_profile(profile)
-        return profile
+        return read_profile_file(profile)
 
     def save_profile(self, profile):
         validate_profile(profile)
+        profile = profile_file_form(profile)
         try:
             import yaml
         except ImportError:

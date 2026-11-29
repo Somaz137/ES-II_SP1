@@ -4,9 +4,12 @@ const $ = id => document.getElementById(id);
 const PAGE = document.body.dataset.page;
 // Online without sign-in: controls stay visible but disabled, with words.
 const LOCKED = "locked" in document.body.dataset;
-const PATIENT = ["temp_c", "humidity_pct", "pressure_hpa"];
+const PATIENT = ["temp_c", "humidity_pct"];
+// Pressure is a stored and charted value with no limit. Its tile is on the System page.
+const DETAIL = ["pressure_hpa"];
 const SYSTEM = ["air_quality", "dust_ugm3"];
-const SHOWN = [...PATIENT, ...SYSTEM];
+const TILES = [...PATIENT, ...SYSTEM];
+const SHOWN = [...PATIENT, ...DETAIL, ...SYSTEM];
 const SHORT = {temp_c: "Temperature", humidity_pct: "Humidity", pressure_hpa: "Pressure",
   air_quality: "Air quality", dust_ugm3: "Dust"};
 const UNIT = {temp_c: "°C", humidity_pct: "%", pressure_hpa: "hPa", air_quality: "", dust_ugm3: "µg/m³"};
@@ -73,7 +76,7 @@ function reading(v, key) {
   const {status, current, since, limits} = v;
   const limit = limits[key];
   const out = {key, value: null, fresh: "none", chip: "No reading", tone: "none", age: null, meta: ""};
-  if (PATIENT.includes(key)) {
+  if (PATIENT.includes(key) || DETAIL.includes(key)) {
     const value = status?.last_reading?.[key];
     if (value == null) return out;
     out.value = value;
@@ -119,6 +122,7 @@ function reading(v, key) {
 
 function limitText(v, key) {
   const limit = v.limits[key];
+  if (DETAIL.includes(key)) return "System detail, no limit";
   if (PATIENT.includes(key)) return limit ? `Range ${fmt(limit.low, key)}–${fmt(limit.high, key)}${NB}${UNIT[key]}` : "No range configured";
   if (!v.status?.[key]) return "System limit not known";
   return limit ? `System limit ${withUnit(limit.high, key)} for ${duration(limit.hold)}` : "No system limit configured";
@@ -332,7 +336,7 @@ function placeRange(box, v, key, r, trend) {
 }
 
 function renderTiles(v) {
-  for (const key of SHOWN) {
+  for (const key of TILES) {
     const r = reading(v, key);
     const val = $(key).parentElement;
     val.dataset.fresh = r.fresh;
@@ -422,7 +426,7 @@ function renderTrends(v) {
     const sum = summarise(trend.buckets, key, limit, w.bucket);
     $(key + "-trend-unit").textContent = (key === "air_quality" ? "index" : UNIT[key]) + " · " +
       (limit ? (limit.low != null ? `range ${fmt(limit.low, key)}–${fmt(limit.high, key)}` : "limit " + fmt(limit.high, key)) : "no limit set") +
-      (trend.estimate ? " · estimate" : "");
+      (trend.estimate ? " · estimate" : "") + (DETAIL.includes(key) ? " · system detail" : "");
     const now = $(key + "-trend-now"), state = $(key + "-trend-state");
     now.textContent = r.fresh === "word" ? "" : r.value == null ? "—" : fmt(r.value, key);
     state.textContent = r.fresh === "word" ? r.word : r.fresh === "retained" ? "retained, " + ago(r.age) :
@@ -683,6 +687,8 @@ function renderSystem(v) {
     c.saved_age_s == null ? "—" : ago(c.saved_age_s),
     c.text + (c.last_reply_reason ? ` · last board request: ${c.last_reply_reason}` + restore : ""));
   const retained = current && status.measurement_current ? "" : status ? " (retained)" : "";
+  const pressure = status?.last_reading?.pressure_hpa;
+  $("pressure_hpa").textContent = pressure == null ? "—" : Math.round(pressure) + NB + "hPa" + retained;
   const gas = status?.last_reading?.gas_ohms;
   $("gas_ohms").textContent = gas == null ? "—" : (gas / 1000).toFixed(1) + NB + "kΩ" + retained;
   const mv = status?.dust?.sensor_mv;

@@ -139,3 +139,30 @@ def test_retention_days_refused_outside_range(key, bad, top):
     with pytest.raises(ValueError, match=rf"{key}.*1 to {top}"):
         validate_runtime_settings({**base, key: bad})
     validate_runtime_settings({**base, key: top})
+
+
+def test_system_null_dust_limit_is_refused():
+    import copy
+
+    from settings import SYSTEM_DEFAULTS, validate_system_settings
+
+    for key in ("upper_limit", "hold_s"):
+        data = copy.deepcopy(SYSTEM_DEFAULTS)
+        data["dust"][key] = None
+        with pytest.raises(ValueError, match=rf"dust {key}: write a number or no_limit"):
+            validate_system_settings(data)
+
+
+def test_monitor_start_with_old_system_file_prints_fix_not_traceback(tmp_path, monkeypatch, capsys):
+    import monitor
+
+    text = (Path(__file__).resolve().parents[1] / "src" / "config" / "system.yaml").read_text(encoding="utf-8")
+    old = tmp_path / "system.yaml"
+    old.write_text(text.replace("upper_limit: no_limit", "upper_limit: null"), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["monitor.py", "--port", "/dev/null", "--system", str(old),
+                                     "--db", str(tmp_path / "room.sqlite3")])
+    with pytest.raises(SystemExit) as stop:
+        monitor.main()
+    assert stop.value.code == 2
+    message = capsys.readouterr().err
+    assert "upper_limit: write a number or no_limit" in message and "Traceback" not in message

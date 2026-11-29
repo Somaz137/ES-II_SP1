@@ -211,13 +211,13 @@ def test_requests_for_other_hosts_and_cross_site_posts_are_refused(app_store):
 
 
 def test_page_lists_every_stored_series(app_store):
-    # The overview charts the five measurements; raw gas and dust signals moved to the System page.
+    # The overview charts four measurements; pressure, raw gas and dust signals are on the System page.
     client, _ = app_store
     page = client.get("/").get_data(as_text=True)
-    for key in ("temp_c", "humidity_pct", "pressure_hpa", "air_quality", "dust_ugm3"):
+    for key in ("temp_c", "humidity_pct", "air_quality", "dust_ugm3"):
         assert f'<button type="button" data-metric="{key}"' in page and f'id="{key}"' in page
     page = client.get("/system").get_data(as_text=True)
-    for key in ("gas_ohms", "dust_mv"):
+    for key in ("pressure_hpa", "gas_ohms", "dust_mv"):
         assert f'id="{key}"' in page
 
 
@@ -423,7 +423,8 @@ def test_limits_page_shows_limits_in_force(app_store):
     store.save_profile({"limits": {"temp_c": [20, 27]}, "hold_s": 300, "label": "Bed 3"})
     page = client.get("/limits").get_data(as_text=True)
     assert "20 to 27 °C" in page and "5 min" in page
-    assert page.count("no limit set") >= 2  # humidity and pressure
+    assert page.count("no limit set") >= 1  # humidity
+    assert "pressure" not in page.lower().split("in force now")[0].split("limits-title")[1]
 
 
 def test_seven_day_trend_window(app_store):
@@ -526,3 +527,25 @@ def test_system_camera_row_needs_a_camera_for_the_model_text():
     script = (Path(__file__).resolve().parents[1] / "src" / "static/room.js").read_text(encoding="utf-8")
     assert "o.source === \"camera\" || manual\n      ? (cam ? `Model YOLOX" in script
     assert '"No camera configured")' in script
+
+
+def test_dashboard_save_writes_no_limit(app_store):
+    client, store = app_store
+    assert client.post("/profile", data={"temp_c_low": 20, "temp_c_high": 27, "hold_s": 9}).status_code == 303
+    text = store.profile_path.read_text(encoding="utf-8")
+    assert "humidity_pct: no_limit" in text and "null" not in text and "pressure" not in text
+    assert client.post("/profile", data={"hold_s": 9}).status_code == 303
+    assert store.load_profile()["limits"] == {}
+    assert "temp_c: no_limit" in store.profile_path.read_text(encoding="utf-8")
+
+
+def test_pressure_tile_on_system_page_not_patient_page(app_store):
+    client, store = app_store
+    overview = client.get("/").get_data(as_text=True)
+    assert 'id="tile-pressure_hpa"' not in overview and 'data-metric="pressure_hpa"' not in overview
+    limits = client.get("/limits").get_data(as_text=True)
+    assert "pressure_hpa_low" not in limits
+    assert 'id="pressure_hpa"' in client.get("/system").get_data(as_text=True)
+    assert 'id="pressure_hpa-trend"' in client.get("/trends").get_data(as_text=True)
+    script = client.get("/static/room.js").get_data(as_text=True)
+    assert 'const PATIENT = ["temp_c", "humidity_pct"];' in script

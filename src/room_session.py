@@ -3,7 +3,7 @@ from air_quality import (GAS_FAULT_CLEAR_READINGS, GAS_FAULT_MESSAGE, GAS_FAULT_
                          air_quality_state, band_word, gas_stuck)
 from alarm import command_line
 from dust import DustBaseline, estimate_dust
-from room_store import LIMITED, METRICS, SYSTEM_METRICS
+from room_store import LIMITED, METRICS, NO_LIMIT, SYSTEM_METRICS
 from settings import RUNTIME_DEFAULTS, SYSTEM_DEFAULTS
 
 STORED_READING_FIELDS = ("temp_c", "humidity_pct", "pressure_hpa", "gas_ohms")
@@ -22,6 +22,11 @@ def format_duration(seconds):
 
 
 PATIENT = tuple(METRICS)
+
+
+def system_value(value):
+    """A system setting as the code uses it: None when the file says no_limit."""
+    return None if value == NO_LIMIT else value
 # Measurements checked on each BME680 reading: the patient limits and the Bosch index.
 BME_CHECKED = PATIENT + ("air_quality",)
 SECTION = {"air_quality": "air_quality", "dust_ugm3": "dust"}
@@ -136,13 +141,13 @@ class RoomSession:
 
     def limit(self, metric, direction):
         if metric in SYSTEM_METRICS:
-            return self.system[SECTION[metric]]["upper_limit"]
+            return system_value(self.system[SECTION[metric]]["upper_limit"])
         low, high = self.profile["limits"][metric]
         return low if direction == "low" else high
 
     def hold(self, metric):
         if metric in SYSTEM_METRICS:
-            return self.system[SECTION[metric]]["hold_s"]
+            return system_value(self.system[SECTION[metric]]["hold_s"])
         return self.profile["hold_s"]
 
     def end_all(self, kind, because, after, now, metrics):
@@ -217,7 +222,7 @@ class RoomSession:
         if fault:
             check = check_state("paused", "gas_sensor_fault",
                                 f"{GAS_FAULT_MESSAGE}. The air quality check is paused.")
-        elif settings["upper_limit"] is None:
+        elif system_value(settings["upper_limit"]) is None:
             check = check_state("off", "no_limit", "No air quality limit is set in the system settings.")
         elif not good:
             check = check_state("paused", "reading_not_current",
@@ -238,7 +243,8 @@ class RoomSession:
                 "band": band_word(iaq, settings["bands"]), "accuracy": accuracy,
                 "reason": "gas_sensor_fault" if fault else None,
                 "message": GAS_FAULT_MESSAGE if fault else None,
-                "limit": settings["upper_limit"], "hold_s": settings["hold_s"], "check": check}
+                "limit": system_value(settings["upper_limit"]),
+                "hold_s": system_value(settings["hold_s"]), "check": check}
 
     def update_dust(self, dust, now, wall, occupancy):
         """Baseline, estimate and system-limit check for the dust record. Returns events, block, samples."""
@@ -266,7 +272,7 @@ class RoomSession:
         dust["calibration"] = "automatic_baseline" if value is not None else "establishing_baseline"
 
         group = ("dust_ugm3",)
-        limited = settings["upper_limit"] is not None
+        limited = system_value(settings["upper_limit"]) is not None
         if not current:
             events += self.end_all("limit_reset_reading", "because dust readings are not current",
                                    "The dust check is paused.", now, group)
@@ -295,7 +301,8 @@ class RoomSession:
                  "estimate": True, "source": "estimate", "state": state, "value": value,
                  "level": band_word(value, settings["levels"]), "baseline_mv": baseline,
                  "sensitivity_mv_per_mg_m3": settings["sensitivity_mv_per_mg_m3"],
-                 "limit": settings["upper_limit"], "hold_s": settings["hold_s"], "check": check}
+                 "limit": system_value(settings["upper_limit"]),
+                "hold_s": system_value(settings["hold_s"]), "check": check}
         return events, block, samples
 
     def limit_state(self, now, wall):

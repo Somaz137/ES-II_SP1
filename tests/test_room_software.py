@@ -1,3 +1,4 @@
+import pytest
 import time
 from types import SimpleNamespace
 
@@ -484,3 +485,66 @@ def test_camera_model_load_failure_records_failed_and_names_reason(monkeypatch, 
         time.sleep(0.05)
     assert camera.last_check_at is not None and camera.rule._last_ok_at is None
     assert capsys.readouterr().err.count("cannot load model") == 1
+
+
+def write_profile_file(store, text):
+    store.profile_path.write_text(text, encoding="utf-8")
+
+
+def test_profile_with_pressure_limit_is_refused(tmp_path):
+    store = RoomStore(tmp_path / "room.sqlite3")
+    write_profile_file(store, "limits:\n  temp_c: [20, 27]\n  humidity_pct: no_limit\n"
+                              "  pressure_hpa: [900, 1100]\nhold_s: 9\n")
+    with pytest.raises(ValueError, match="pressure_hpa.*pressure is not a patient limit"):
+        store.load_profile()
+    with pytest.raises(ValueError, match="pressure_hpa"):
+        store.save_profile({"limits": {"pressure_hpa": [900, 1100]}, "hold_s": 9})
+
+
+def test_profile_missing_metric_is_refused(tmp_path):
+    store = RoomStore(tmp_path / "room.sqlite3")
+    write_profile_file(store, "limits:\n  temp_c: [20, 27]\nhold_s: 9\n")
+    with pytest.raises(ValueError, match=r"humidity_pct: write \[low, high\] or no_limit"):
+        store.load_profile()
+
+
+def test_profile_null_metric_is_refused(tmp_path):
+    store = RoomStore(tmp_path / "room.sqlite3")
+    write_profile_file(store, "limits:\n  temp_c: [20, 27]\n  humidity_pct: null\nhold_s: 9\n")
+    with pytest.raises(ValueError, match=r"humidity_pct: write \[low, high\] or no_limit"):
+        store.load_profile()
+
+
+def test_profile_no_limit_means_no_alert(tmp_path):
+    room = Room(tmp_path)
+    write_profile_file(room.store, "limits:\n  temp_c: [20, 27]\n  humidity_pct: no_limit\nhold_s: 3\n")
+    assert room.store.load_profile()["limits"] == {"temp_c": [20, 27]}
+    room.step(0, 24)
+    # The reading helper holds humidity at 48 %; a missing limit never alerts.
+    status = room.step(9, 24)
+    assert status["limit_alerts"] == [] and status["limit_pending"] == []
+    assert status["limit_monitoring"]["state"] == "running"
+    assert room.step(12, 31) and room.step(15, 31)["limit_alerts"][0]["metric"] == "temp_c"
+
+
+def test_saved_profile_lists_every_patient_metric(tmp_path):
+    store = RoomStore(tmp_path / "room.sqlite3")
+    store.save_profile({"limits": {"temp_c": [20, 27]}, "hold_s": 9})
+    text = store.profile_path.read_text(encoding="utf-8")
+    assert "humidity_pct: no_limit" in text and "pressure" not in text
+    assert store.load_profile() == {"limits": {"temp_c": [20, 27]}, "hold_s": 9}
+
+
+def test_monitor_start_with_old_profile_prints_fix_not_traceback(tmp_path, monkeypatch, capsys):
+    import monitor
+
+    db = tmp_path / "room.sqlite3"
+    RoomStore(db).profile_path.write_text(
+        "limits:\n  temp_c: [20, 27]\n  humidity_pct: null\n  pressure_hpa: [900, 1100]\nhold_s: 9\n",
+        encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["monitor.py", "--demo", "--db", str(db)])
+    with pytest.raises(SystemExit) as stop:
+        monitor.main()
+    assert stop.value.code == 2
+    message = capsys.readouterr().err
+    assert "pressure_hpa" in message and "Traceback" not in message

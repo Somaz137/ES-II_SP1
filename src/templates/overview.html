@@ -1,7 +1,7 @@
 {% extends "room.html" %}
 {% block content %}
 <section class="tiles" aria-label="Current readings">
-  {% for key, (name, unit) in charts.items() if key not in ("gas_ohms", "dust_mv") %}
+  {% for key, (name, unit) in charts.items() if key not in ("gas_ohms", "dust_mv", "pressure_hpa") %}
   <article class="card tile" id="tile-{{ key }}" data-metric="{{ key }}">
     <h2 class="tile-name">{{ "Dust" if key == "dust_ugm3" else "Air quality" if key == "air_quality" else name }}</h2>
     <p class="tile-val" data-fresh="none"><span class="tile-num" id="{{ key }}">—</span><span class="tile-unit">{{ "index" if key == "air_quality" else unit }}</span></p>
@@ -30,7 +30,7 @@
     <div class="card-head">
       <h2 id="chart-title">Last 24 hours</h2>
       <div class="seg" role="group" aria-label="Measurement shown in the chart">
-        {% for key, (name, unit) in charts.items() if key not in ("gas_ohms", "dust_mv") %}
+        {% for key, (name, unit) in charts.items() if key not in ("gas_ohms", "dust_mv", "pressure_hpa") %}
         <button type="button" data-metric="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ "Dust" if key == "dust_ugm3" else "Air quality" if key == "air_quality" else name }}</button>
         {% endfor %}
       </div>

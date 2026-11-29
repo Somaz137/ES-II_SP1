@@ -81,7 +81,7 @@ def test_project_system_file_matches_defaults_and_leaves_limits_off():
     loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
     assert loaded == SYSTEM_DEFAULTS
     for key in ("air_quality", "dust"):
-        assert loaded[key]["upper_limit"] is None and loaded[key]["hold_s"] is None
+        assert loaded[key]["upper_limit"] == "no_limit" and loaded[key]["hold_s"] == "no_limit"
     assert loaded["dust"]["sensitivity_mv_per_mg_m3"] == 5000
 
 
@@ -146,7 +146,7 @@ def test_a_complete_limit_pair_is_accepted(tmp_path):
     from settings import load_system_settings
 
     text = (ROOT / "src" / "config" / "system.yaml").read_text(encoding="utf-8")
-    text = text.replace("upper_limit: null", "upper_limit: 150", 1).replace("hold_s: null", "hold_s: 1800", 1)
+    text = text.replace("upper_limit: no_limit", "upper_limit: 150", 1).replace("hold_s: no_limit", "hold_s: 1800", 1)
     path = tmp_path / "system.yaml"
     path.write_text(text, encoding="utf-8")
     loaded = load_system_settings(path)

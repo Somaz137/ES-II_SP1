@@ -58,11 +58,19 @@ def main():
         transport = SimulatedTransport()
     else:
         from settings import load_alert_settings, load_runtime_settings, load_system_settings
-        alerts = load_alert_settings(args.alerts)
-        runtime = load_runtime_settings(args.runtime)
-        system = load_system_settings(args.system)
+        try:
+            alerts = load_alert_settings(args.alerts)
+            runtime = load_runtime_settings(args.runtime)
+            system = load_system_settings(args.system)
+        except ValueError as error:
+            # An old or wrong file stops the start with its message, not a traceback.
+            parser.error(str(error))
         transport = SerialTransport(args.port, args.baud, runtime["serial_retry_interval_s"])
     store = RoomStore(args.db or (DEMO_DB if args.demo else DEFAULT_DB))
+    try:
+        store.load_profile()
+    except ValueError as error:
+        parser.error(f"The patient profile {store.profile_path} cannot be used. {error}")
     # The board's BSEC calibration state, kept next to the database.
     bsec = BsecStateKeeper(state_path(store.path))
     timing = {key: runtime[key] for key in RUNTIME_DEFAULTS}

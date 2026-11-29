@@ -4,6 +4,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from room_store import NO_LIMIT
+
 
 TIMEOUT_KEYS = ("communication_timeout_s", "sensor_error_timeout_s")
 
@@ -201,7 +203,7 @@ def validate_runtime_settings(data: object) -> None:
 # System setup for air quality and dust. Equal to src/config/system.yaml; a test keeps them equal.
 SYSTEM_DEFAULTS = {
     "air_quality": {
-        "upper_limit": None, "hold_s": None,
+        "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT,
         "bands": [{"up_to": 50, "word": "excellent"}, {"up_to": 100, "word": "good"},
                   {"up_to": 150, "word": "lightly polluted"},
                   {"up_to": 200, "word": "moderately polluted"},
@@ -209,7 +211,7 @@ SYSTEM_DEFAULTS = {
                   {"up_to": 350, "word": "severely polluted"}, {"word": "extremely polluted"}],
     },
     "dust": {
-        "upper_limit": None, "hold_s": None, "sensitivity_mv_per_mg_m3": 5000,
+        "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT, "sensitivity_mv_per_mg_m3": 5000,
         "baseline_window_s": 86400, "baseline_min_s": 600, "baseline_gap_s": 60,
         "disconnected_below_mv": 100,
         "levels": [{"up_to": 50, "word": "clean"}, {"up_to": 150, "word": "raised"}, {"word": "very high"}],
@@ -250,7 +252,7 @@ def _words(key, entries):
 
 
 def validate_system_settings(data: object) -> None:
-    """Both limits off, or a limit with a hold time; display words in ascending order."""
+    """Both limits no_limit, or a limit with a hold time; display words in ascending order."""
     if not isinstance(data, dict) or set(data) != set(_SYSTEM_KEYS):
         raise ValueError("System settings need exactly air_quality and dust.")
     for name, keys in _SYSTEM_KEYS.items():
@@ -258,12 +260,15 @@ def validate_system_settings(data: object) -> None:
         if not isinstance(section, dict) or set(section) != keys:
             raise ValueError(f"{name} needs exactly: {', '.join(sorted(keys))}.")
         limit, hold = section["upper_limit"], section["hold_s"]
-        if (limit is None) != (hold is None):
-            raise ValueError(f"{name}: set upper_limit and hold_s together, or leave both null.")
-        if limit is not None:
+        for key, value in (("upper_limit", limit), ("hold_s", hold)):
+            if value is None:
+                raise ValueError(f"{name} {key}: write a number or {NO_LIMIT}.")
+        if (limit == NO_LIMIT) != (hold == NO_LIMIT):
+            raise ValueError(f"{name}: set upper_limit and hold_s together, or write {NO_LIMIT} for both.")
+        if limit != NO_LIMIT:
             _positive(f"{name} upper_limit", limit)
             _positive(f"{name} hold_s", hold)
-    if data["air_quality"]["upper_limit"] is not None and data["air_quality"]["upper_limit"] > 500:
+    if data["air_quality"]["upper_limit"] != NO_LIMIT and data["air_quality"]["upper_limit"] > 500:
         raise ValueError("air_quality upper_limit must be within Bosch's 0 to 500 scale.")
     _words("air_quality bands", data["air_quality"]["bands"])
     dust = data["dust"]

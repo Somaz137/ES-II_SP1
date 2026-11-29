@@ -1,11 +1,11 @@
 # System setup for air quality and dust. Not patient limits; not a dashboard control.
 # Loaded and validated once at monitor start; restart to apply edits.
-# The project supplies no limit values. Set upper_limit and hold_s together, or leave
-# both null to switch that alert off. The hold time is expected to be long (for example
+# The project supplies no limit values. Set upper_limit and hold_s together, or write
+# no_limit for both to switch that alert off. null is not accepted. The hold time is expected to be long (for example
 # tens of minutes), much longer than the temperature hold.
 air_quality:
-  upper_limit: null
-  hold_s: null
+  upper_limit: no_limit
+  hold_s: no_limit
   # Display words for Bosch's index (0 to 500). These are the bands commonly cited from
   # the BME680 datasheet. UNVERIFIED: no Bosch document on this machine lists them.
   # Project display defaults, not health standards.
@@ -18,8 +18,8 @@ air_quality:
     - {up_to: 350, word: severely polluted}
     - {word: extremely polluted}
 dust:
-  upper_limit: null
-  hold_s: null
+  upper_limit: no_limit
+  hold_s: no_limit
   # Sharp GP2Y1010AU0F typical sensitivity 0.5 V per 0.1 mg/m3, cited in
   # report/design_notes/SHARP_DUST_INTEGRATION.md. Typical, unverified against the datasheet on this
   # machine, and not a per-unit calibration.
