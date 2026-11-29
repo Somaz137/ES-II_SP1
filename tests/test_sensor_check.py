@@ -218,7 +218,7 @@ def test_port_holders_with_no_proc_is_empty(tmp_path):
 
 # --- command line -----------------------------------------------------------
 
-_CONFIG = str(Path(__file__).resolve().parent.parent / "src" / "config" / "system.yaml")
+_CONFIG = str(Path(__file__).resolve().parent.parent / "src" / "config.yaml")
 
 
 class FakePort:

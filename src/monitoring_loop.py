@@ -4,6 +4,10 @@ import sys
 import time
 
 from settings import RUNTIME_DEFAULTS
+
+# Dashboard requests (silence, acknowledge, occupancy, limits) are looked for this often (CR-24),
+# separate from the full fault check every fault_check_interval_s.
+REQUEST_CHECK_INTERVAL_S = 0.5
 from systemd_notify import notify as systemd_notify
 from monitoring_state import (
     create_monitoring_state,
@@ -20,7 +24,10 @@ class MonitorCycle:
     """
 
     def __init__(self, transport, alert_settings, runtime_settings, publish, *, clock=time.monotonic,
-                 apply_controls=lambda state, now: state, dust_floor_mv=100.0, record_event=None):
+                 apply_controls=lambda state, now: state, dust_floor_mv=100.0, record_event=None,
+                 check_requests=None):
+        self.check_requests = check_requests  # (state, now) -> (state, changed); None: no quick check
+        self.request_interval = runtime_settings.get("request_check_interval_s", REQUEST_CHECK_INTERVAL_S)
         self.transport, self.publish, self.clock = transport, publish, clock
         self.apply_controls, self.record_event = apply_controls, record_event
         self.report_s = runtime_settings.get("monitor_error_report_s", RUNTIME_DEFAULTS["monitor_error_report_s"])
@@ -35,6 +42,7 @@ class MonitorCycle:
             runtime_settings.get("dust_divider_ratio", RUNTIME_DEFAULTS["dust_divider_ratio"]),
         )
         self.next_check = self.started + self.interval
+        self.next_request = self.started + self.request_interval
         self.published_first = False
 
     def say(self, kind, message):
@@ -80,7 +88,12 @@ class MonitorCycle:
             state = self.apply_controls(state, now)
             # Skip missed ticks instead of replaying old timestamps.
             next_check += (int((now - next_check) // self.interval) + 1) * self.interval
-        if periodic or state != previous or old_transport != (transport.connected, transport.last_error):
+            self.next_request = now + self.request_interval
+        changed = False
+        if not periodic and self.check_requests is not None and now >= self.next_request:
+            self.next_request = now + self.request_interval
+            state, changed = self.check_requests(state, now)
+        if periodic or changed or state != previous or old_transport != (transport.connected, transport.last_error):
             self.publish(state, now, transport)
         return state, next_check
 

@@ -1,8 +1,0 @@
-# Technical timeout settings, in seconds.
-# Loaded once at application startup; restart to apply edits.
-communication_timeout_s: 120
-sensor_error_timeout_s: 120
-
-# A sensor alert (BME680 or dust) ends only after this many good readings in a row. An error
-# or an incomplete reading in between sets the count to zero. 3 readings are about 9 s.
-sensor_clear_readings: 3

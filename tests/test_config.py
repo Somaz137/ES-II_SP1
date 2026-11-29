@@ -1,5 +1,6 @@
 """Hardware-free checks for the technical alert configuration."""
 
+from config_helper import EXAMPLE, SHIPPED, section
 from pathlib import Path
 
 import pytest
@@ -53,9 +54,9 @@ def test_rejects_invalid_timeout_values(key, value):
 
 
 def test_loads_independent_values_from_yaml(tmp_path):
-    path = tmp_path / "alerts.yaml"
+    path = tmp_path / "config.yaml"
     path.write_text(
-        "communication_timeout_s: 45\nsensor_error_timeout_s: 180.5\n",
+        section("alerts", "communication_timeout_s: 45\nsensor_error_timeout_s: 180.5\n"),
         encoding="utf-8",
     )
 
@@ -67,15 +68,15 @@ def test_loads_independent_values_from_yaml(tmp_path):
 
 
 def test_existing_settings_remain_unchanged_until_loaded_again(tmp_path):
-    path = tmp_path / "alerts.yaml"
+    path = tmp_path / "config.yaml"
     path.write_text(
-        "communication_timeout_s: 120\nsensor_error_timeout_s: 120\n",
+        section("alerts", "communication_timeout_s: 120\nsensor_error_timeout_s: 120\n"),
         encoding="utf-8",
     )
     initial = load_alert_settings(path)
 
     path.write_text(
-        "communication_timeout_s: 60\nsensor_error_timeout_s: 90\n",
+        section("alerts", "communication_timeout_s: 60\nsensor_error_timeout_s: 90\n"),
         encoding="utf-8",
     )
 
@@ -102,8 +103,8 @@ def test_existing_settings_remain_unchanged_until_loaded_again(tmp_path):
     ],
 )
 def test_rejects_invalid_yaml_settings(tmp_path, content, message):
-    path = tmp_path / "alerts.yaml"
-    path.write_text(content, encoding="utf-8")
+    path = tmp_path / "config.yaml"
+    path.write_text(content if message == "Invalid YAML" else section("alerts", content), encoding="utf-8")
 
     with pytest.raises(ValueError, match=message):
         load_alert_settings(path)
@@ -122,7 +123,7 @@ def test_missing_file_reports_its_path(tmp_path):
 def test_runtime_timers_fit_together():
     from settings import load_runtime_settings
 
-    runtime = load_runtime_settings(Path(__file__).resolve().parents[1] / "src" / "config" / "runtime.yaml")
+    runtime = load_runtime_settings(SHIPPED)
     assert runtime["reading_gap_limit_s"] == 10
     assert runtime["status_stale_after_s"] == 9
     assert runtime["dashboard_refresh_s"] == 5
@@ -156,13 +157,13 @@ def test_system_null_dust_limit_is_refused():
             validate_system_settings(data)
 
 
-def test_monitor_start_with_old_system_file_prints_fix_not_traceback(tmp_path, monkeypatch, capsys):
+def test_monitor_start_with_old_config_file_prints_fix_not_traceback(tmp_path, monkeypatch, capsys):
     import monitor
 
-    text = (Path(__file__).resolve().parents[1] / "src" / "config" / "system.yaml").read_text(encoding="utf-8")
-    old = tmp_path / "system.yaml"
+    text = SHIPPED.read_text(encoding="utf-8")
+    old = tmp_path / "config.yaml"
     old.write_text(text.replace("upper_limit: no_limit", "upper_limit: null"), encoding="utf-8")
-    monkeypatch.setattr("sys.argv", ["monitor.py", "--port", "/dev/null", "--system", str(old),
+    monkeypatch.setattr("sys.argv", ["monitor.py", "--port", "/dev/null", "--config", str(old),
                                      "--db", str(tmp_path / "room.sqlite3")])
     with pytest.raises(SystemExit) as stop:
         monitor.main()
@@ -179,3 +180,42 @@ def test_trends_cache_s_must_be_positive():
     for bad in (0, -1, None, True):
         with pytest.raises(ValueError, match="trends_cache_s"):
             validate_runtime_settings({**base, "trends_cache_s": bad})
+
+
+def _keys(value):
+    """All keys of a nested mapping as dotted paths (lists are leaves)."""
+    if not isinstance(value, dict):
+        return set()
+    return {key for key in value} | {f"{key}.{sub}" for key, item in value.items() for sub in _keys(item)}
+
+
+def test_example_file_loads_and_has_the_same_keys_as_the_shipped_file():
+    import yaml
+    from settings import (CONFIG_SECTIONS, load_alert_settings, load_online_settings,
+                          load_runtime_settings, load_system_settings)
+
+    for loader in (load_alert_settings, load_runtime_settings, load_online_settings, load_system_settings):
+        loader(EXAMPLE)
+    shipped, example = (yaml.safe_load(path.read_text(encoding="utf-8")) for path in (SHIPPED, EXAMPLE))
+    assert set(shipped) == set(example) == set(CONFIG_SECTIONS)
+    for name in CONFIG_SECTIONS:
+        assert _keys(shipped[name]) == _keys(example[name]), name
+    assert "Safe example with no secrets" in EXAMPLE.read_text(encoding="utf-8").splitlines()[0]
+
+
+def test_missing_section_names_the_section(tmp_path):
+    from settings import load_runtime_settings
+
+    path = tmp_path / "config.yaml"
+    path.write_text(section("alerts", "communication_timeout_s: 60\nsensor_error_timeout_s: 60\n"),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing section 'runtime'"):
+        load_runtime_settings(path)
+
+
+def test_unknown_section_names_the_section(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(section("alerts", "communication_timeout_s: 60\nsensor_error_timeout_s: 60\n")
+                    + "alert:\n  x: 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unknown section .*: alert"):
+        load_alert_settings(path)

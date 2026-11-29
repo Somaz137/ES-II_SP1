@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from gas_readiness import gas_calibration_status
 from dust import dust_status
+from fault_pending import pending_faults
 from monitoring_state import current_gas_warmup_status, monitoring_status
 
 
@@ -28,6 +29,7 @@ def status_record(state, now, transport, *, monotonic_origin, utc_origin):
                             state.communication.timed_out),
         "bme_measurement_stale": bme_stale_with_dust,
         "input_status": "bme_stale" if bme_stale_with_dust else monitoring_status(state),
+        "fault_pending": pending_faults(state, now),
         "transport_connected": transport.connected,
         "transport_error": transport.last_error,
         "last_reading": None if reading is None else asdict(reading),

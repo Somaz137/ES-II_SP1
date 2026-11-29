@@ -73,6 +73,7 @@ class RoomRunner:
         if self.cycle is None:
             self.cycle = MonitorCycle(self.transport, self.alerts, self.timing, self.publish,
                                       clock=lambda: self.now, apply_controls=self.apply_controls,
+                                      check_requests=self.check_requests,
                                       record_event=self.store.add_event,
                                       dust_floor_mv=self.system["dust"]["disconnected_below_mv"])
         try:
@@ -95,17 +96,27 @@ class RoomRunner:
             self.camera_open = False
             self.camera.__exit__(None, None, None)
 
-    def apply_controls(self, state, now):
-        """Runs at each fault check: dashboard requests for this room, then the alarm resend."""
+    def check_requests(self, state, now):
+        """Dashboard requests for this room (CR-24). Returns the state and whether anything was applied.
+
+        Runs every 0.5 s and at each fault check. A saved profile counts as a request, so it
+        takes effect at the next check.
+        """
+        changed = False
         silence = self.store.read("alarm_silence")
         if silence != self.last_silence:
-            self.last_silence = silence
+            self.last_silence, changed = silence, True
             self.session.silence_alarm(silence, self.wall, self.store.read("alarm_silence_by"))
+        key = self.override.key
         self.override.poll(self.wall, now)
-        self.session.alarm_fault_check()
+        changed = changed or key != self.override.key
+        try:
+            changed = changed or self.store.load_profile() != self.session.profile
+        except (OSError, ValueError):
+            pass  # an unusable profile is reported by the next status update
         request = self.store.read("communication_ack")
         if request != self.last_ack:
-            self.last_ack = request
+            self.last_ack, changed = request, True
             # One Acknowledge clears every restored row of the room, and the latched communication alert.
             who = self.store.read("communication_ack_by")
             cleared = self.session.acknowledge_restored(request, who)
@@ -113,7 +124,13 @@ class RoomRunner:
             if latched and (cleared or request == self.displayed_alert):
                 if not cleared:
                     self.session.note_acknowledgment(who)
-                return acknowledge_monitoring_communication(state, now)
+                state = acknowledge_monitoring_communication(state, now)
+        return state, changed
+
+    def apply_controls(self, state, now):
+        """Runs at each fault check: dashboard requests for this room, then the alarm resend."""
+        state, _ = self.check_requests(state, now)
+        self.session.alarm_fault_check()
         return state
 
     def publish(self, state, now, connection):

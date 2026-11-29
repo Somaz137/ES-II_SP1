@@ -312,13 +312,51 @@ def test_rebuild_gives_same_baseline_as_live_feed():
 
 def test_restart_gap_does_not_clear_rebuilt_baseline():
     from dust import DustBaseline
-    baseline = DustBaseline(window_s=3600, min_s=600, gap_s=60)
+    baseline = DustBaseline(window_s=3600, min_s=600, gap_s=60, keep_s=1800)
     baseline.rebuild(stored_rows(0, 1200), now=1200)
     expected = baseline.value(1200)
-    baseline.add(950, 1500)  # the monitor was down for 300 s, far over gap_s
+    baseline.add(950, 1500)  # the monitor was down for 300 s: a short outage keeps the baseline
     assert baseline.value(1500) == expected
-    baseline.add(950, 1700)  # a gap after the first live record clears as usual
-    assert baseline.value(1700) is None
+
+
+def test_long_restart_gap_clears_rebuilt_baseline():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=86400, min_s=600, gap_s=60, keep_s=1800)
+    baseline.rebuild(stored_rows(0, 1200), now=1200)
+    baseline.add(950, 1200 + 1801)  # the monitor was down for over 30 min: the sensor may be another one
+    assert baseline.value(3001) is None
+
+
+def test_short_outage_keeps_a_ready_baseline():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=86400, min_s=30, gap_s=60, keep_s=1800)
+    for at in range(0, 61, 3):
+        baseline.add(900, at)
+    assert baseline.value(60) == 900
+    baseline.add(1000, 60 + 1800)  # unplugged or no power for exactly 30 min
+    assert baseline.value(1860) == 900
+    assert baseline.seconds_left(1860) == 0
+
+
+def test_long_outage_starts_the_baseline_again():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=86400, min_s=30, gap_s=60, keep_s=1800)
+    for at in range(0, 61, 3):
+        baseline.add(900, at)
+    baseline.add(1000, 60 + 1801)  # over 30 min: the sensor may have been changed or moved
+    assert baseline.value(1861) is None
+    assert baseline.seconds_left(1861) == 30
+
+
+def test_short_outage_while_learning_starts_the_run_again_but_keeps_the_data():
+    from dust import DustBaseline
+    baseline = DustBaseline(window_s=86400, min_s=30, gap_s=60, keep_s=1800)
+    for at in (0, 3, 6, 9, 12):
+        baseline.add(800, at)  # 5 readings: one full bucket, but the run is too short
+    for at in range(300, 331, 3):
+        baseline.add(900, at)  # back after 288 s: a new run starts at 300
+    assert baseline.value(327) is None
+    assert baseline.value(330) == 800  # the bucket from before the outage still counts
 
 
 def test_rebuild_with_too_few_rows_waits_like_live():

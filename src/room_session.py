@@ -124,10 +124,11 @@ class RoomSession:
         self.gap_s = self.timing["reading_gap_limit_s"]
         self.profile = None
         self.profile_seen = False
-        # Air quality and dust limits, bands and baseline rule: src/config/system.yaml.
+        # Air quality and dust limits, bands and baseline rule: the system section of src/config.yaml.
         self.system = SYSTEM_DEFAULTS if system is None else system
         dust = self.system["dust"]
-        self.baseline = DustBaseline(dust["baseline_window_s"], dust["baseline_min_s"], dust["baseline_gap_s"])
+        self.baseline = DustBaseline(dust["baseline_window_s"], dust["baseline_min_s"], dust["baseline_gap_s"],
+                                     keep_s=dust["baseline_keep_s"])
         # metric -> {"direction", "start", "alert_at", "value"}; times are monotonic receipt times.
         self.breaches = {}
         self.last_bme = None
@@ -327,6 +328,7 @@ class RoomSession:
         return {"name": SYSTEM_METRICS["air_quality"][0], "unit": SYSTEM_METRICS["air_quality"][1],
                 "estimate": True, "source": "from dust sensor", "state": dust_block["state"],
                 "value": index, "band": index_word(index, table), "dust_ugm3": dust_block["value"],
+                "baseline_ready_in_s": dust_block.get("baseline_ready_in_s"),
                 "limit": None, "hold_s": None, "breakpoints": table}
 
     def rebuild_baseline(self, wall_now, mono_now):
@@ -337,7 +339,8 @@ class RoomSession:
         """
         window = self.system["dust"]["baseline_window_s"]
         rows = self.store.raw_readings("dust_mv", wall_now - window, wall_now)
-        self.baseline.rebuild([(mono_now - (wall_now - at), mv) for at, mv in rows], mono_now)
+        floor = self.system["dust"]["disconnected_below_mv"]  # a stored no-sensor value is not clean air
+        self.baseline.rebuild([(mono_now - (wall_now - at), mv) for at, mv in rows if mv >= floor], mono_now)
 
     def update_dust(self, dust, now, wall, occupancy):
         """Baseline, estimate and system-limit check for the dust record. Returns events, block, samples."""
@@ -351,11 +354,9 @@ class RoomSession:
         if new:
             samples.append(("dust_mv", wall - dust["age_s"], dust["sensor_mv"]))
             self.last_dust = dust_at
-        if dust["status"] not in ("fresh", "waiting_for_first_measurement"):
-            # A dust fault: the clean-air baseline starts again. Waiting at start is not a fault,
-            # so the baseline rebuilt from the stored values stays.
-            self.baseline.reset()
-        elif new:
+        # A dust fault adds nothing. When fresh records return, the length of the outage decides:
+        # up to baseline_keep_s the baseline stays, longer starts it again (DustBaseline.add).
+        if new and dust["status"] == "fresh":
             self.baseline.add(dust["sensor_mv"], dust_at)
         baseline = self.baseline.value(dust_at) if current else None
         value = None
@@ -365,6 +366,8 @@ class RoomSession:
         if new and value is not None:
             samples.append(("dust_ugm3", wall - dust["age_s"], value))
         dust["estimated_dust_ug_m3"] = value
+        # CR-25: seconds until the baseline is ready; None when ready or when no run is going.
+        left = self.baseline.seconds_left(now) if current and value is None else None
         dust["calibration"] = "automatic_baseline" if value is not None else "establishing_baseline"
 
         group = ("dust_ugm3",)
@@ -396,6 +399,7 @@ class RoomSession:
         block = {"name": SYSTEM_METRICS["dust_ugm3"][0], "unit": SYSTEM_METRICS["dust_ugm3"][1],
                  "estimate": True, "source": "estimate", "state": state, "value": value,
                  "level": index_word(dust_index(value, table), table), "baseline_mv": baseline,
+                 "baseline_ready_in_s": left,
                  "sensitivity_mv_per_mg_m3": settings["sensitivity_mv_per_mg_m3"],
                  "limit": system_value(settings["upper_limit"]),
                 "hold_s": system_value(settings["hold_s"]), "check": check}

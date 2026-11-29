@@ -25,10 +25,15 @@ class User:
         return RANK[self.role] >= RANK[role]
 
 
+def normal_name(name):
+    """The stored form of a user name: capital letters become small letters, so "Somaz" is "somaz"."""
+    return name.strip().lower() if isinstance(name, str) else name
+
+
 def validate_name(name):
     if not isinstance(name, str) or not NAME.fullmatch(name):
-        raise ValueError("The user name has 2 to 32 characters: small letters, digits and _, "
-                         "and it starts with a letter.")
+        raise ValueError("The user name has 2 to 32 characters: letters, digits and _, and it starts "
+                         "with a letter. Capital letters are changed to small letters.")
 
 
 def validate_pin(pin):
@@ -68,6 +73,7 @@ class UserStore:
     def write(self, users):
         import yaml
 
+        self.path.parent.mkdir(parents=True, exist_ok=True)  # a fresh clone has no src/config/ folder
         temporary = self.path.with_name(self.path.name + ".tmp")
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as target:
@@ -80,10 +86,12 @@ class UserStore:
         return [User(name, entry["role"]) for name, entry in sorted(self.read().items())]
 
     def get(self, name):
+        name = normal_name(name)
         entry = self.read().get(name) if isinstance(name, str) else None
         return User(name, entry["role"]) if entry else None
 
     def add(self, name, role, pin):
+        name = normal_name(name)
         validate_name(name)
         validate_role(role)
         validate_pin(pin)
@@ -96,6 +104,7 @@ class UserStore:
         return User(name, role)
 
     def remove(self, name):
+        name = normal_name(name)
         with self.lock:
             users = self.read()
             if name not in users:
@@ -107,6 +116,7 @@ class UserStore:
             self.write(users)
 
     def reset_pin(self, name, pin):
+        name = normal_name(name)
         validate_pin(pin)
         with self.lock:
             users = self.read()
@@ -117,6 +127,7 @@ class UserStore:
 
     def check(self, name, pin):
         """The user when the PIN is right, otherwise None."""
+        name = normal_name(name)
         entry = self.read().get(name) if isinstance(name, str) else None
         if entry is None:
             self.dummy = self.dummy or generate_password_hash("00000000")

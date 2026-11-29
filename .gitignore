@@ -49,3 +49,7 @@ Thumbs.db
 # Online users: name, role and PIN hash (src/dashboard.py --add-user)
 /src/config/online_users.yaml
 /src/config/online_users.yaml.tmp
+
+# Design-tool files (kept locally, not part of the submission)
+/DESIGN.md
+/.impeccable/

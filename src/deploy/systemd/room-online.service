@@ -13,7 +13,7 @@ Type=simple
 Restart=on-failure
 RestartSec=5
 User=bridge
-WorkingDirectory=/home/bridge/ES-II_SP1/ES-II_SP1
+WorkingDirectory=/home/bridge/ES-II_SP1/Group08_RoomEnvironmentSafetyControl
 ExecStart=/usr/bin/env env/bin/python src/dashboard.py --online
 
 [Install]

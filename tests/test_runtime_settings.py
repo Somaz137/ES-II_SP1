@@ -1,15 +1,16 @@
 """Deferred Linux validation using real YAML files."""
 
+from config_helper import SHIPPED, section
 import pytest
 
 from settings import load_runtime_settings, validate_runtime_settings
 
 
 def test_runtime_file_loads_startup_snapshot(tmp_path):
-    path = tmp_path / "runtime.yaml"
-    path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n")
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"))
     first = load_runtime_settings(path)
-    path.write_text("fault_check_interval_s: 10\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.1\nstatus_stale_after_s: 20\n")
+    path.write_text(section("runtime", "fault_check_interval_s: 10\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.1\nstatus_stale_after_s: 20\n"))
     assert first["fault_check_interval_s"] == 5
     assert load_runtime_settings(path)["fault_check_interval_s"] == 10
 
@@ -36,8 +37,8 @@ NEW_KEYS = ("reading_gap_limit_s", "status_stale_after_s", "dashboard_refresh_s"
 def test_three_key_file_loads_with_defaults(tmp_path):
     from settings import RUNTIME_DEFAULTS
 
-    path = tmp_path / "runtime.yaml"
-    path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n")
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"))
     loaded = load_runtime_settings(path)
     assert RUNTIME_DEFAULTS == dict(reading_gap_limit_s=10, status_stale_after_s=9,
                                     dashboard_refresh_s=5, trends_cache_s=60, camera_interval_s=5,
@@ -56,15 +57,15 @@ def test_project_runtime_file_matches_defaults():
     from pathlib import Path
     from settings import RUNTIME_DEFAULTS
 
-    loaded = load_runtime_settings(Path(__file__).resolve().parents[1] / "src" / "config/runtime.yaml")
+    loaded = load_runtime_settings(SHIPPED)
     assert {key: loaded[key] for key in RUNTIME_DEFAULTS} == RUNTIME_DEFAULTS
 
 
 def test_new_keys_override_defaults(tmp_path):
-    path = tmp_path / "runtime.yaml"
-    path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
                     "reading_gap_limit_s: 9\nstatus_stale_after_s: 20\ndashboard_refresh_s: 4\n"
-                    "camera_interval_s: 30\nreadings_retention_days: 2.5\n")
+                    "camera_interval_s: 30\nreadings_retention_days: 2.5\n"))
     loaded = load_runtime_settings(path)
     assert [loaded[key] for key in NEW_KEYS] == [9, 20, 4, 30, 2.5]
 
@@ -114,9 +115,9 @@ def test_alarm_confirm_timeout_must_exceed_the_poll_interval(tmp_path):
     with pytest.raises(ValueError, match="alarm_confirm_timeout_s"):
         validate_runtime_settings({**BASE, "alarm_confirm_timeout_s": 0.05})
     validate_runtime_settings({**BASE, "alarm_confirm_timeout_s": 0.06})
-    path = tmp_path / "runtime.yaml"
-    path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
-                    "alarm_confirm_timeout_s: 4\n")
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
+                    "alarm_confirm_timeout_s: 4\n"))
     assert load_runtime_settings(path)["alarm_confirm_timeout_s"] == 4
 
 

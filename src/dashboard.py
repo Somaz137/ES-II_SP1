@@ -946,8 +946,7 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
-RUNTIME_FILE = PROJECT_DIR / "config" / "runtime.yaml"
-SYSTEM_FILE = PROJECT_DIR / "config" / "system.yaml"
+CONFIG_FILE = PROJECT_DIR / "config.yaml"
 
 
 def record_tunnel_change(store, state):
@@ -1025,8 +1024,8 @@ def user_command(args, store, ask=None):
             if not args.role:
                 print("Give a role: --role viewer, nurse or admin.")
                 return 1
-            store.add(args.add_user, args.role, prompt_pin(ask))
-            print(f"User {args.add_user} ({args.role}) saved in {store.path}.")
+            user = store.add(args.add_user, args.role, prompt_pin(ask))
+            print(f"User {user.name} ({user.role}) saved in {store.path}.")
         elif args.remove_user:
             store.remove(args.remove_user)
             print(f"User {args.remove_user} removed.")
@@ -1059,15 +1058,15 @@ def main(argv=None):
     parser.add_argument("--list-users", action="store_true", help="list the online users and exit")
     parser.add_argument("--users", type=Path, default=USERS_FILE, help=argparse.SUPPRESS)
     parser.add_argument("--secret", type=Path, default=SECRET_FILE, help=argparse.SUPPRESS)
-    parser.add_argument("--runtime", type=Path, default=RUNTIME_FILE)
-    parser.add_argument("--system", type=Path, default=SYSTEM_FILE, help=argparse.SUPPRESS)
+    parser.add_argument("--config", type=Path, default=CONFIG_FILE,
+                        help="The one settings file with the sections system, runtime and alerts")
     args = parser.parse_args(argv)
     store = UserStore(args.users)
     if args.add_user or args.remove_user or args.reset_pin or args.list_users:
         return user_command(args, store)
     path = args.db or DEFAULT_DB
     try:  # the limit on rooms and the preview time come from the same files as the monitor's
-        system, runtime = load_system_settings(args.system), load_runtime_settings(args.runtime)
+        system, runtime = load_system_settings(args.config), load_runtime_settings(args.config)
     except (OSError, ValueError) as problem:
         print(f"Settings were not read ({problem}). The built-in defaults apply.")
         system, runtime = SYSTEM_DEFAULTS, RUNTIME_DEFAULTS
@@ -1076,7 +1075,7 @@ def main(argv=None):
     tunnel = None
     if args.online:
         try:
-            settings = load_online_settings(args.runtime)
+            settings = load_online_settings(args.config)
             secret = read_secret(args.secret) or {"secret_key": new_session_key()}
             has_admin = any(user.role == "admin" for user in store.list())
         except (OSError, ValueError) as problem:

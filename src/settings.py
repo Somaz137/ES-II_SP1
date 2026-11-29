@@ -7,8 +7,38 @@ from typing import Any
 from room_store import NO_LIMIT
 
 
+CONFIG_FILE = Path(__file__).resolve().parent / "config.yaml"
+CONFIG_SECTIONS = ("system", "runtime", "alerts")
+
+
+def read_section(path: str | Path, name: str) -> object:
+    """The part of the one settings file (config.yaml) under one top-level section name.
+
+    The file has exactly the sections system, runtime and alerts. A missing or an unknown
+    section stops the start with a message that names it. Missing or unreadable files keep
+    their native filesystem exceptions.
+    """
+    import yaml
+
+    config_path = Path(path)
+    with config_path.open(encoding="utf-8") as source:
+        try:
+            data = yaml.safe_load(source)
+        except yaml.YAMLError as error:
+            raise ValueError(f"Invalid YAML in {config_path}.") from error
+    if not isinstance(data, dict):
+        raise ValueError(f"{config_path} must have the sections: {', '.join(CONFIG_SECTIONS)}.")
+    unknown = sorted(str(key) for key in data if key not in CONFIG_SECTIONS)
+    if unknown:
+        raise ValueError(f"Unknown section in {config_path}: {', '.join(unknown)}. "
+                         f"The sections are: {', '.join(CONFIG_SECTIONS)}.")
+    if name not in data:
+        raise ValueError(f"Missing section '{name}' in {config_path}.")
+    return data[name]
+
+
 TIMEOUT_KEYS = ("communication_timeout_s", "sensor_error_timeout_s")
-# Good readings in a row that end a sensor alert. Optional in the file so an older alerts.yaml loads.
+# Good readings in a row that end a sensor alert. Optional in the file so an older file loads.
 ALERT_DEFAULTS = {"sensor_clear_readings": 3}
 
 
@@ -38,21 +68,13 @@ def validate_alert_settings(data: object) -> None:
 
 
 def load_alert_settings(path: str | Path) -> dict[str, Any]:
-    """Read UTF-8 YAML, validate its timeouts, and return the settings.
+    """Read the alerts section of config.yaml, validate its timeouts, and return the settings.
 
     The application should call this once during startup and retain the
     result. This function does not watch the file or reload settings.
     Missing or unreadable files retain their native filesystem exceptions.
     """
-    import yaml
-
-    config_path = Path(path)
-    with config_path.open(encoding="utf-8") as config_file:
-        try:
-            settings = yaml.safe_load(config_file)
-        except yaml.YAMLError as error:
-            raise ValueError(f"Invalid YAML in {config_path}.") from error
-
+    settings = read_section(path, "alerts")
     validate_alert_settings(settings)
     return {**ALERT_DEFAULTS, **settings}
 
@@ -102,13 +124,7 @@ def load_runtime_settings(path: str | Path) -> dict:
 
     Optional keys absent from the file take their RUNTIME_DEFAULTS value.
     """
-    import yaml
-
-    with Path(path).open(encoding="utf-8") as source:
-        try:
-            data = yaml.safe_load(source)
-        except yaml.YAMLError as error:
-            raise ValueError(f"Invalid runtime YAML: {path}") from error
+    data = read_section(path, "runtime")
     validate_runtime_settings(data)
     return {**RUNTIME_DEFAULTS, **data}
 
@@ -129,14 +145,8 @@ LOCAL_DASHBOARD_PORT = 5000
 
 
 def load_online_settings(path: str | Path) -> dict:
-    """The online-access keys of the runtime file, with defaults for absent keys."""
-    import yaml
-
-    with Path(path).open(encoding="utf-8") as source:
-        try:
-            data = yaml.safe_load(source)
-        except yaml.YAMLError as error:
-            raise ValueError(f"Invalid runtime YAML: {path}") from error
+    """The online-access keys of the runtime section, with defaults for absent keys."""
+    data = read_section(path, "runtime")
     validate_runtime_settings(data)
     return {key: data.get(key, default) for key, default in ONLINE_DEFAULTS.items()}
 
@@ -230,15 +240,15 @@ def validate_runtime_settings(data: object) -> None:
     validate_online_settings(data)
 
 
-# System setup for dust and the air quality index. Equal to src/config/system.yaml; a test keeps them equal.
-# The index table is the US EPA PM2.5 table (see the comment in system.yaml for the source).
+# System setup for dust and the air quality index. Equal to the system section of src/config.yaml; a test keeps them equal.
+# The index table is the US EPA PM2.5 table (see the comment in config.yaml for the source).
 SYSTEM_DEFAULTS = {
     # The most rooms one monitor runs, and the hold time (s) of a new room's empty profile.
     "max_rooms": 3,
     "new_room_hold_s": 60,
     "dust": {
         "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT, "sensitivity_mv_per_mg_m3": 5000,
-        "baseline_window_s": 86400, "baseline_min_s": 600, "baseline_gap_s": 60,
+        "baseline_window_s": 86400, "baseline_min_s": 300, "baseline_gap_s": 60, "baseline_keep_s": 1800,
         "disconnected_below_mv": 100,
     },
     # A limit alert ends only when the value is this far inside the limit (dust_pct is a percent of
@@ -271,7 +281,7 @@ DEMO_SYSTEM_SETTINGS = {
 BASELINE_WINDOW_MAX_S = 7 * 86400
 _SYSTEM_KEYS = {"dust": {"upper_limit", "hold_s", "sensitivity_mv_per_mg_m3",
                          "baseline_window_s", "baseline_min_s", "baseline_gap_s",
-                         "disconnected_below_mv"},
+                         "baseline_keep_s", "disconnected_below_mv"},
                 "dust_index": {"breakpoints"},
                 "limit_clear": {"margin", "clear_s"}}
 _ROOM_KEYS = {"max_rooms", "new_room_hold_s"}
@@ -336,7 +346,7 @@ def validate_system_settings(data: object) -> None:
     if margin["dust_pct"] >= 100:
         raise ValueError("limit_clear margin dust_pct must be less than 100.")
     for key in ("sensitivity_mv_per_mg_m3", "baseline_window_s", "baseline_min_s",
-                "baseline_gap_s", "disconnected_below_mv"):
+                "baseline_gap_s", "baseline_keep_s", "disconnected_below_mv"):
         _positive(f"dust {key}", dust[key])
     if dust["disconnected_below_mv"] > 5500:
         raise ValueError("dust disconnected_below_mv must not exceed 5500 mV.")
@@ -346,15 +356,11 @@ def validate_system_settings(data: object) -> None:
         raise ValueError("dust baseline_min_s must not exceed baseline_window_s.")
     if dust["baseline_gap_s"] > dust["baseline_window_s"]:
         raise ValueError("dust baseline_gap_s must not exceed baseline_window_s.")
+    if not dust["baseline_gap_s"] <= dust["baseline_keep_s"] <= dust["baseline_window_s"]:
+        raise ValueError("dust baseline_keep_s must be from baseline_gap_s to baseline_window_s.")
 
 
 def load_system_settings(path: str | Path) -> dict:
-    import yaml
-
-    with Path(path).open(encoding="utf-8") as source:
-        try:
-            data = yaml.safe_load(source)
-        except yaml.YAMLError as error:
-            raise ValueError(f"Invalid system settings YAML: {path}") from error
+    data = read_section(path, "system")
     validate_system_settings(data)
     return data

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from config_helper import SHIPPED, section
 from settings import ONLINE_DEFAULTS, load_online_settings, validate_runtime_settings
 
 BASE = "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
@@ -9,8 +10,8 @@ BASE_DICT = {"fault_check_interval_s": 5, "serial_retry_interval_s": 5, "serial_
 
 
 def test_online_defaults_apply_when_keys_are_absent(tmp_path):
-    path = tmp_path / "runtime.yaml"
-    path.write_text(BASE)
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", BASE))
     assert load_online_settings(path) == ONLINE_DEFAULTS
     assert ONLINE_DEFAULTS["online_port"] == 5001
     assert ONLINE_DEFAULTS["cloudflared_path"] == "cloudflared"
@@ -18,14 +19,14 @@ def test_online_defaults_apply_when_keys_are_absent(tmp_path):
 
 
 def test_project_runtime_file_has_the_online_defaults():
-    loaded = load_online_settings(Path(__file__).resolve().parents[1] / "src" / "config/runtime.yaml")
+    loaded = load_online_settings(SHIPPED)
     assert loaded == ONLINE_DEFAULTS
 
 
 def test_online_keys_override_defaults(tmp_path):
-    path = tmp_path / "runtime.yaml"
-    path.write_text(BASE + "online_port: 6001\ncloudflared_path: /opt/cf/cloudflared\nonline_session_hours: 2\n"
-                    "cloudflared_tunnel: room\nonline_public_url: https://room.example.org\n")
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", BASE + "online_port: 6001\ncloudflared_path: /opt/cf/cloudflared\n"
+                    "online_session_hours: 2\ncloudflared_tunnel: room\nonline_public_url: https://room.example.org\n"))
     loaded = load_online_settings(path)
     assert loaded["online_port"] == 6001 and loaded["cloudflared_path"] == "/opt/cf/cloudflared"
     assert loaded["cloudflared_tunnel"] == "room" and loaded["online_public_url"] == "https://room.example.org"

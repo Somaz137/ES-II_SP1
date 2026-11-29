@@ -17,7 +17,7 @@ The occupancy work on branch `feature/occupancy` (27 November 2026, not yet merg
 | File | Purpose |
 |---|---|
 | `monitor.py` | Starts the program with a serial port or `--demo`. Reads command options, loads settings, and starts monitoring. Connects storage, patient rules, the camera, dashboard acknowledgment and silence requests, the local alarm, and the BSEC state keeper (`bsec_state_store.py`), which answers the board's state requests through the same send path as alarm commands. |
-| `settings.py` | Reads the three YAML settings files. Rejects missing or invalid settings and unworkable timing combinations. Holds the timing defaults, the system defaults and the demonstration system values. Imports PyYAML only when it reads a file. |
+| `settings.py` | Reads the three sections of `config.yaml`. Rejects missing or invalid settings and unworkable timing combinations. Holds the timing defaults, the system defaults and the demonstration system values. Imports PyYAML only when it reads a file. |
 | `serial_transport.py` | Opens the selected serial port. Collects complete lines and retries the connection after errors. Sends alarm commands with a write limited to about 20 ms; a failed send is reported, never raised. |
 | `serial_parser.py` | Reads each text message. Identifies a valid reading, sensor error, incomplete reading, alarm reply, BSEC state line (`bsec_state`, `bsec_state_request`, `bsec_state_restored`), the board's `bsec_state_save_failed` error, or ignored message. The `bsec_state_save_failed` error is its own kind, not a sensor error. |
 | `measurements.py` | Checks the four measurement values. Retains the last complete reading, its receipt time, and the latest input condition. |
@@ -62,10 +62,7 @@ Closing the dashboard does not stop monitoring.
 | File | Purpose |
 |---|---|
 | `tools/check_setup.py` | Reports Python package versions and visible devices. It does not prove that the complete application works. |
-| `tools/read_sensor.py` | Opens a selected serial port and prints received JSON records. It is a separate diagnostic tool. |
-| `tools/get_person_model.py` | Downloads the YOLOX person model (and with `--mediapipe` the MediaPipe model for the bench) from the OpenCV zoo to `models/` and checks the pinned SHA-256. |
-| `tools/occupancy_bench.py` | Captures live webcam frames, one per second, and prints the YOLOX result and top score per frame (and HOG and MediaPipe results for comparison). Stores no frame. |
-| `tools/mediapipe_person.py` | MediaPipe person detector on `cv2.dnn`. Used by the bench only. No production module imports it. |
+| `tools/get_person_model.py` | Downloads the YOLOX person model from the OpenCV zoo to `models/` and checks the pinned SHA-256. |
 | `tools/sensor_check.py` | Read-only bench check of the board's serial lines for a set time. Prints PASS, FAIL, NOT SEEN or INFO for readings, gas change, dust input, Bosch accuracy and BSEC state lines. Refuses to run when another program holds the port. |
 | `tools/make_sample_data.py` | Writes `data/serial_sample.txt`: the serial lines of the simulated board on a fake clock. No hardware. |
 | `tools/make_results_figure.py` | Draws `report/figures/results_stress.svg` from the stress-run numbers, with the standard library only. |
@@ -101,8 +98,6 @@ Closing the dashboard does not stop monitoring.
 | `tests/test_person_detector.py` | Checks the model file and hash check, the YOLOX decoding, the threshold and the person class. |
 | `tests/test_occupancy_rule.py` | Checks entry confirmation, the hold, camera failure, the progress counts and the manual hold start. |
 | `tests/test_occupancy_override.py` | Checks request parsing, expiry, the events and the camera hold start. |
-| `tests/test_occupancy_bench.py` | Checks the bench tool output without a camera. |
-| `tests/test_mediapipe_person.py` | Checks the MediaPipe bench detector decoding. |
 | `tests/test_alarm_link.py` | Checks the simulated board and the alarm through the session and the monitor loop. Shows that failing, silent and raising transports change no reading, fault check, limit alert, event, or published status. |
 
 The test filenames describe the behavior under test.
@@ -126,9 +121,9 @@ On 27 November the occupancy work added five test files (49 cases) and changed e
 
 | File or folder | Purpose |
 |---|---|
-| `config/alerts.yaml` | Stores communication and sensor-error waiting periods. |
-| `config/system.yaml` | Air-quality and dust limits (off as shipped), word bands and levels, dust sensitivity, baseline rule, and the dust floor `dust.disconnected_below_mv` (100 mV): a lower voltage is "no reading". |
-| `config/runtime.yaml` | Stores host polling, connection retry, and periodic fault-check intervals, and the optional timing keys, including the alarm confirmation timeout. |
+| `config.yaml` (`alerts` section) | Stores communication and sensor-error waiting periods. |
+| `config.yaml` (`system` section) | Air-quality and dust limits (off as shipped), word bands and levels, dust sensitivity, baseline rule, and the dust floor `dust.disconnected_below_mv` (100 mV): a lower voltage is "no reading". |
+| `config.yaml` (`runtime` section) | Stores host polling, connection retry, and periodic fault-check intervals, and the optional timing keys, including the alarm confirmation timeout. |
 | `requirements.txt` | Lists the required Python packages and versions. |
 | `firmware/room_environment_safety_control_bme680.ino` | Runs on the ESP32. Reads the sensor and sends measurements or errors. Asks the laptop for the BSEC state at start and sends it at IAQ accuracy 3. |
 | `firmware/bsec_board_config.h` | Requires the ESP32-S3. Stores all board pins, the buzzer polarity, supply, and reporting intervals. |

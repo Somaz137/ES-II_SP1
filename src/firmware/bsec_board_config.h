@@ -51,7 +51,7 @@ constexpr unsigned long ROOM_SERIAL_BAUD = 115200;
 
 constexpr unsigned long ROOM_LP_INTERVAL_MS = 3000;
 // The host decides when to restart the I2C bus (I2C_RESTART) and when the board sends its BSEC
-// state (BSEC_SAVE); the times are in src/config/runtime.yaml.
+// state (BSEC_SAVE); the times are in the runtime section of src/config.yaml.
 
 // Serial bytes read for alarm commands in one loop pass. A command is 8 or 9
 // bytes. The rest stays in the driver's receive buffer for the next pass.

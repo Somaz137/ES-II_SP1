@@ -27,7 +27,7 @@ from dust import parse_dust  # noqa: E402
 from serial_parser import parse_serial_line  # noqa: E402
 from settings import load_system_settings  # noqa: E402
 
-_DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "system.yaml"
+_DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config.yaml"
 BREATH_SECONDS = 30
 
 # The constant gas resistance the board sent on 20 November.
@@ -301,7 +301,7 @@ def _arguments(argv):
                              f"and listen {BREATH_SECONDS} s more")
     parser.add_argument("--log", metavar="FILE", help="write each line with a timestamp")
     parser.add_argument("--config", default=str(_DEFAULT_CONFIG),
-                        help="system settings file (default src/config/system.yaml)")
+                        help="settings file (default src/config.yaml); the system section is read")
     return parser.parse_args(argv)
 
 

@@ -36,10 +36,8 @@ def main():
     parser.add_argument("--camera", type=camera_value,
                         help="A /dev/v4l/by-id/... or /dev/v4l/by-path/... path (a number only with --port)")
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--alerts", type=Path, default=root / "config/alerts.yaml")
-    parser.add_argument("--runtime", type=Path, default=root / "config/runtime.yaml")
-    parser.add_argument("--system", type=Path, default=root / "config/system.yaml",
-                        help="Rooms, air quality and dust limits, words and baseline rule")
+    parser.add_argument("--config", type=Path, default=root / "config.yaml",
+                        help="The one settings file with the sections system, runtime and alerts")
     args = parser.parse_args()
     if args.baud <= 0:
         parser.error("--baud must be positive")
@@ -61,9 +59,9 @@ def main():
     else:
         from settings import load_alert_settings, load_runtime_settings, load_system_settings
         try:
-            alerts = load_alert_settings(args.alerts)
-            runtime = load_runtime_settings(args.runtime)
-            system = load_system_settings(args.system)
+            alerts = load_alert_settings(args.config)
+            runtime = load_runtime_settings(args.config)
+            system = load_system_settings(args.config)
         except ValueError as error:
             # An old or wrong file stops the start with its message, not a traceback.
             parser.error(str(error))

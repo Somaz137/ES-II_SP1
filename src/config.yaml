@@ -1,0 +1,168 @@
+# Room Environment Safety Control: the one settings file. Every tunable value lives here.
+# Three sections: system, runtime and alerts. A missing or an unknown section stops the start.
+# The monitor and the dashboard read it once at start: restart the monitor after an edit.
+# Patient limits (temperature and humidity of each room) are set on the dashboard, not here.
+# Technical settings only, no secrets. The private files are src/config/online_secret.yaml
+# (optional session key for online sign-in; the code only reads it) and
+# src/config/online_users.yaml (online user names, roles and PIN hashes; made by
+# "python src/dashboard.py --add-user NAME --role admin" or the Users page). Git ignores both,
+# so a fresh clone does not have them; the demo and the tests do not need them.
+# A wrong or missing key stops the start with a message that names the key.
+# The tracked config.example.yaml is a safe copy of this file (same keys).
+
+system:
+  # Rooms, dust and air quality index: dust limit (off as shipped), limit-clear rule, room limit,
+  # EPA index table.
+  # System setup for dust and the air quality index. Not patient limits; not a dashboard control.
+  # Loaded and validated once at monitor start; restart to apply edits.
+  # Rooms: the most rooms one monitor runs (the admin adds rooms up to this number; raise it only
+  # after a speed check of the person detector), and the sustained time (s) in the empty profile of a
+  # new room. A new room has no limits, so this time only starts to matter when a limit is added.
+  max_rooms: 3
+  new_room_hold_s: 60
+  # The project supplies no limit values. Set upper_limit and hold_s together, or write
+  # no_limit for both to switch the dust alert off. null is not accepted. The hold time is
+  # expected to be long (for example tens of minutes), much longer than the temperature hold.
+  # This is the only air quality alert: the Air quality tile and chart use the same dust value.
+  dust:
+    upper_limit: no_limit
+    hold_s: no_limit
+    # Sharp GP2Y1010AU0F data sheet: typical sensitivity 0.5 V per 0.1 mg/m3.
+    # Typical, unverified against the datasheet on this
+    # machine, and not a per-unit calibration.
+    sensitivity_mv_per_mg_m3: 5000
+    # Clean-air baseline: the lowest sensor voltage in this window (at most 7 days).
+    baseline_window_s: 86400
+    # Fresh, unbroken dust records needed before an estimate is shown.
+    baseline_min_s: 300
+    # A gap between dust records longer than this (s) starts the baseline again. A shorter gap,
+    # such as one lost record, does not.
+    baseline_gap_s: 60
+    # A longer gap, up to this (s), is a short outage: the sensor was unplugged, the board had no
+    # power or the monitor was stopped. A ready baseline stays. A gap over this starts the baseline
+    # again, because the sensor may have been changed or moved.
+    baseline_keep_s: 1800
+    # A sensor-side voltage below this (mV) is not a reading. With the 2:1 divider wired, a
+    # missing sensor reads near 0 V; a working one reads about 900 mV in clean air. With no
+    # reading at or above it for sensor_error_timeout_s, the dust sensor is "not connected".
+    disconnected_below_mv: 100
+  # When a limit alert ends. Both rules must pass: the value is a margin inside the limit (above 26.0
+  # with margin 0.5 ends only at 25.5 or less), and it stays there for clear_s, counted from the first
+  # to the latest reading inside the margin (6 s is 3 readings in a row at 3 s). A value between the
+  # margin and the limit starts the count again. dust_pct is a percent of the dust limit.
+  limit_clear:
+    margin:
+      temp_c: 0.3
+      humidity_pct: 2.0
+      dust_pct: 10
+    clear_s: 6
+  # Air quality index from the dust estimate. The BME680 gas part is faulty, so the Bosch index
+  # is not used. The index is a PM2.5 index; the dust estimate is a rough estimate of PM2.5.
+  # Source (copied 2026-11-29 from the official PDF): U.S. EPA, "Technical Assistance Document
+  # for the Reporting of Daily Air Quality - the Air Quality Index (AQI)", EPA-403/B-26-003,
+  # May 2026, Table 6 "Breakpoints for the AQI", PM2.5 24-hour column.
+  # https://document.airnow.gov/technical-assistance-document-for-the-reporting-of-daily-air-quailty.pdf
+  # Rule: cut the concentration to 1 decimal, then
+  #   index = (i_high - i_low) / (c_high - c_low) * (concentration - c_low) + i_low,
+  # and round to the nearest whole number. Above the last row the last slope goes on (EPA FAQ).
+  # The words are the EPA category names. They are not project health advice.
+  dust_index:
+    breakpoints:
+      - {c_low: 0.0, c_high: 9.0, i_low: 0, i_high: 50, word: Good}
+      - {c_low: 9.1, c_high: 35.4, i_low: 51, i_high: 100, word: Moderate}
+      - {c_low: 35.5, c_high: 55.4, i_low: 101, i_high: 150, word: Unhealthy for Sensitive Groups}
+      - {c_low: 55.5, c_high: 125.4, i_low: 151, i_high: 200, word: Unhealthy}
+      - {c_low: 125.5, c_high: 225.4, i_low: 201, i_high: 300, word: Very unhealthy}
+      - {c_low: 225.5, c_high: 325.4, i_low: 301, i_high: 500, word: Hazardous}
+
+runtime:
+  # Host timing: fault check, serial retry, reading gap, camera interval, occupancy rule,
+  # retention, online options.
+  # Host-only startup settings. These do not change BME680 acquisition.
+  fault_check_interval_s: 5
+  # Transport implementation settings; neither is an alert duration.
+  serial_retry_interval_s: 5
+  serial_poll_interval_s: 0.05
+  # Optional. Absent keys use the defaults in settings.RUNTIME_DEFAULTS.
+  # Reading age and gap between BME680 readings that restart sustained timers.
+  reading_gap_limit_s: 10
+  # Monitor status age that the dashboard shows as overdue (must exceed fault check plus poll).
+  # An idle monitor writes every 5 s, so 9 s allows one lost write.
+  status_stale_after_s: 9
+  # Dashboard page refresh; must not exceed the staleness limit.
+  dashboard_refresh_s: 5
+  # The 7-day and 30-day trend answers are kept this many seconds (the 24-hour one is not).
+  # Measured on a scratch database with 30 days of data at the real rate (about 5 M rows):
+  # first 30-day request 3.6 s, a cached one 0.013 s (laptop; a Jetson is slower).
+  trends_cache_s: 60
+  # After an error in one monitor cycle, the monitor records one event and goes on.
+  # If the same error lasts, it records "still failing" at most this often (seconds).
+  monitor_error_report_s: 600
+  # The page shows a red "not watched" cover when the monitor status is older than this (seconds).
+  # One monitor restart takes about 15 to 20 s, so 60 s allows about three tries.
+  not_watched_after_s: 60
+  # The Rooms page camera preview (local only) stops after this many seconds. It is never saved.
+  camera_preview_s: 60
+  # Camera check interval in seconds.
+  camera_interval_s: 5
+  # Occupancy rule (all optional; the values shown are the defaults).
+  # Window in which the checks are counted (not shorter than camera_interval_s).
+  # occupancy_confirm_s: 120
+  # Part of the checks in the window that must see a person (more than 0, at most 1).
+  # occupancy_confirm_fraction: 0.75
+  # Seconds that "occupied" holds after the last sighting.
+  # occupancy_hold_s: 900
+  # A manual "Occupied" stays until a person presses Automatic. A manual "Not occupied" returns to
+  # the camera after this many seconds (a forgotten one would leave the room unwatched).
+  # not_occupied_override_s: 900
+  # The page shows a reminder when a manual "Occupied" has been in force this long (8 h). One event.
+  # occupied_reminder_s: 28800
+  # Camera fault alert: no good check (a check that is not "failed") for this long.
+  # camera_fault_after_s: 120
+  # Good checks in a row that end the camera fault alert.
+  # camera_clear_checks: 3
+  # Person detector confidence (more than 0, less than 1).
+  # person_confidence: 0.5
+  # Rules the host decides for the board (the board only measures and obeys).
+  # Dust: good samples needed in one 3 s window, and the divider ratio of the board wiring (2:1).
+  # dust_min_samples: 100
+  # dust_divider_ratio: 2
+  # Bosch calibration state: ask the board for it at IAQ accuracy 3, then every 6 h; if no state
+  # arrives, ask again after 60 s.
+  # bsec_state_save_s: 21600
+  # bsec_state_retry_s: 60
+  # I2C bus: no good reading for this long (s) restarts the board's bus, then at most every 30 s.
+  # bus_restart_after_s: 10
+  # bus_restart_interval_s: 30
+  # Raw reading retention in days (1 to 30).
+  readings_retention_days: 30
+  # Event retention in days (1 to 90). The monitor deletes older events; the dashboard never does.
+  events_retention_days: 90
+  # Wait for the board to confirm an alarm command before the alarm shows as unreachable.
+  alarm_confirm_timeout_s: 2
+  # Online access (dashboard.py --online). The online origin listens on 127.0.0.1 only;
+  # cloudflared forwards the public link to it. It must not be the local port 5000.
+  online_port: 5001
+  # The cloudflared program: a name on PATH or a full path.
+  cloudflared_path: cloudflared
+  # Sign-in lifetime for online controls, in hours.
+  online_session_hours: 8
+  # Quick tunnel when null. For a named tunnel, set its name and its fixed https:// address.
+  cloudflared_tunnel: null
+  online_public_url: null
+  # Waits in seconds before each new cloudflared attempt; one more attempt than waits.
+  # The same waits apply when a working tunnel stops (it then gets a new link).
+  online_retry_waits_s: [5, 10, 20, 40, 60]
+  # cloudflared's own output (kept to about 512 KB in two files); relative to the project folder.
+  cloudflared_log: logs/cloudflared.log
+
+alerts:
+  # The communication and sensor-error timeouts.
+  # Technical timeout settings, in seconds.
+  # Loaded once at application startup; restart to apply edits.
+  communication_timeout_s: 60
+  sensor_error_timeout_s: 60
+
+  # A sensor alert (BME680 or dust) ends only after this many good readings in a row. An error
+  # or an incomplete reading in between sets the count to zero. 3 readings are about 9 s.
+  sensor_clear_readings: 3

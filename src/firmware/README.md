@@ -171,10 +171,10 @@ Only the loop task writes `Serial`. The dust task never writes it. Lines therefo
 | --- | --- | --- |
 | Bad Bosch status values, IAQ outside 0 to 500 | `gas_readiness.py` (the board sends raw values) | none |
 | A measurement that is not a number | `measurements.py` (the board sends `null`) | none |
-| No reading for 6 s: error line | removed; the host raises the alert by its own timers (`bme_stale_with_dust`, `sensor_error_timeout_s`) | `alerts.yaml` |
-| Dust window: too few samples, input at zero, the 2:1 divider | `dust.py` `decide_dust_window` | `dust_min_samples`, `dust_divider_ratio` in `runtime.yaml` |
-| When to send the BSEC state | `board_commands.py`, then the host sends `BSEC_SAVE` | `bsec_state_save_s`, `bsec_state_retry_s` in `runtime.yaml` |
-| When to restart the I2C bus | `board_commands.py`, then the host sends `I2C_RESTART` | `bus_restart_after_s`, `bus_restart_interval_s` in `runtime.yaml` |
+| No reading for 6 s: error line | removed; the host raises the alert by its own timers (`bme_stale_with_dust`, `sensor_error_timeout_s`) | `alerts` section of `src/config.yaml` |
+| Dust window: too few samples, input at zero, the 2:1 divider | `dust.py` `decide_dust_window` | `dust_min_samples`, `dust_divider_ratio` in the `runtime` section of `src/config.yaml` |
+| When to send the BSEC state | `board_commands.py`, then the host sends `BSEC_SAVE` | `bsec_state_save_s`, `bsec_state_retry_s` in the `runtime` section of `src/config.yaml` |
+| When to restart the I2C bus | `board_commands.py`, then the host sends `I2C_RESTART` | `bus_restart_after_s`, `bus_restart_interval_s` in the `runtime` section of `src/config.yaml` |
 
 Line format changes (the host still reads the old lines):
 

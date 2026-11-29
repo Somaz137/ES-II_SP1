@@ -1,4 +1,5 @@
 """Bosch index parsing, its state and word band, and the system settings file."""
+from config_helper import SHIPPED, section
 import copy
 import json
 from pathlib import Path
@@ -70,10 +71,16 @@ def test_state_follows_bosch_accuracy_and_reading_freshness():
 def test_project_system_file_matches_defaults_and_leaves_limits_off():
     from settings import SYSTEM_DEFAULTS, load_system_settings
 
-    loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
+    loaded = load_system_settings(SHIPPED)
     assert loaded == SYSTEM_DEFAULTS
     assert loaded["dust"]["upper_limit"] == "no_limit" and loaded["dust"]["hold_s"] == "no_limit"
     assert loaded["dust"]["sensitivity_mv_per_mg_m3"] == 5000
+    # Literal values of rules the other tests rely on (they are also the code defaults).
+    assert loaded["dust"]["baseline_gap_s"] == SYSTEM_DEFAULTS["dust"]["baseline_gap_s"] == 60
+    assert loaded["dust"]["disconnected_below_mv"] == SYSTEM_DEFAULTS["dust"]["disconnected_below_mv"] == 100
+    assert loaded["limit_clear"] == {"margin": {"temp_c": 0.3, "humidity_pct": 2.0, "dust_pct": 10}, "clear_s": 6}
+    assert set(loaded) == {"max_rooms", "new_room_hold_s", "dust", "dust_index", "limit_clear"}
+    assert "levels" not in loaded["dust"]
 
 
 def test_demo_settings_are_valid_and_set_demonstration_limits():
@@ -142,9 +149,9 @@ def test_invalid_dust_limit_pairs_are_rejected(limit, hold):
 def test_a_complete_limit_pair_is_accepted(tmp_path):
     from settings import load_system_settings
 
-    text = (ROOT / "src" / "config" / "system.yaml").read_text(encoding="utf-8")
+    text = (SHIPPED).read_text(encoding="utf-8")
     text = text.replace("upper_limit: no_limit", "upper_limit: 150", 1).replace("hold_s: no_limit", "hold_s: 1800", 1)
-    path = tmp_path / "system.yaml"
+    path = tmp_path / "config.yaml"
     path.write_text(text, encoding="utf-8")
     loaded = load_system_settings(path)
     assert loaded["dust"]["upper_limit"] == 150 and loaded["dust"]["hold_s"] == 1800
@@ -153,8 +160,8 @@ def test_a_complete_limit_pair_is_accepted(tmp_path):
 def test_invalid_yaml_is_a_value_error(tmp_path):
     from settings import load_system_settings
 
-    path = tmp_path / "system.yaml"
-    path.write_text("air_quality: [\n", encoding="utf-8")
+    path = tmp_path / "config.yaml"
+    path.write_text("system: [\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_system_settings(path)
 
@@ -172,22 +179,7 @@ def test_a_gas_fault_makes_the_state_unavailable():
     assert air_quality_state(80, 3, True, gas_fault=False) == "current"
 
 
-def test_baseline_gap_default_is_60_seconds_and_loads_from_the_shipped_file():
-    from settings import SYSTEM_DEFAULTS, load_system_settings
-
-    assert SYSTEM_DEFAULTS["dust"]["baseline_gap_s"] == 60
-    assert load_system_settings(ROOT / "src" / "config" / "system.yaml")["dust"]["baseline_gap_s"] == 60
-
-
-def test_system_yaml_without_air_quality_entry_loads():
-    from settings import load_system_settings
-
-    loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
-    assert set(loaded) == {"max_rooms", "new_room_hold_s", "dust", "dust_index", "limit_clear"}
-    assert "levels" not in loaded["dust"]
-
-
-# The EPA table and equation: see the comment above dust_index in src/config/system.yaml.
+# The EPA table and equation: see the comment above dust_index in src/config.yaml.
 
 EPA_ROWS = [(0.0, 9.0, 0, 50, "Good"), (9.1, 35.4, 51, 100, "Moderate"),
             (35.5, 55.4, 101, 150, "Unhealthy for Sensitive Groups"), (55.5, 125.4, 151, 200, "Unhealthy"),
@@ -197,7 +189,7 @@ EPA_ROWS = [(0.0, 9.0, 0, 50, "Good"), (9.1, 35.4, 51, 100, "Moderate"),
 def table():
     from settings import load_system_settings
 
-    return load_system_settings(ROOT / "src" / "config" / "system.yaml")["dust_index"]["breakpoints"]
+    return load_system_settings(SHIPPED)["dust_index"]["breakpoints"]
 
 
 def test_dust_index_matches_epa_rows():

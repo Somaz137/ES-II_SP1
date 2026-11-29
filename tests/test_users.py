@@ -50,6 +50,20 @@ def test_reset_pin_and_bad_names_and_roles(store):
         store.add("anna", "viewer", "12345678")
 
 
+def test_capital_letters_are_changed_to_small_letters(store):
+    assert store.add("Somaz", "admin", "12345678") == User("somaz", "admin")
+    assert [user.name for user in store.list()] == ["somaz"]
+    assert store.check("SOMAZ", "12345678") == User("somaz", "admin")
+    assert store.get("Somaz") == User("somaz", "admin")
+    with pytest.raises(ValueError, match="exists"):
+        store.add("somaz", "viewer", "12345678")
+    store.add("Anna_2", "nurse", "22222222")
+    store.reset_pin("ANNA_2", "33333333")
+    assert store.check("anna_2", "33333333")
+    store.remove("Anna_2")
+    assert [user.name for user in store.list()] == ["somaz"]
+
+
 def test_role_rights():
     assert User("a", "admin").can("nurse") and User("a", "nurse").can("nurse")
     assert not User("a", "viewer").can("nurse") and not User("a", "nurse").can("admin")
@@ -59,3 +73,11 @@ def test_damaged_file_is_refused(store):
     store.path.write_text("users: [1, 2]\n")
     with pytest.raises(ValueError, match="damaged"):
         store.list()
+
+
+def test_write_creates_missing_config_folder(tmp_path):
+    folder = tmp_path / "fresh_clone" / "config"
+    fresh = UserStore(folder / "online_users.yaml")
+    fresh.write({"ann": {"role": "admin", "pin_hash": "x"}})
+    assert fresh.path.exists() and fresh.read()["ann"]["role"] == "admin"
+    assert stat.S_IMODE(fresh.path.stat().st_mode) == 0o600

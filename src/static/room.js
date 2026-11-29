@@ -35,6 +35,15 @@ function duration(seconds) {
   if (m) return m + NB + "min";
   return s + NB + "s";
 }
+// CR-25: "Establishing baseline · ready in 3 min 20 s". Minutes and seconds, as the count is approximate.
+function readyIn(seconds) {
+  const total = Math.ceil(seconds);
+  return total >= 60 ? Math.floor(total / 60) + NB + "min" + (total % 60 ? " " + total % 60 + NB + "s" : "") : total + NB + "s";
+}
+const baselineText = (block, since) => {
+  const left = block?.baseline_ready_in_s == null ? 0 : block.baseline_ready_in_s - since;
+  return "Establishing baseline" + (left > 0 ? " · ready in " + readyIn(left) : "");
+};
 const alertIn = seconds => seconds < 1 ? "alert due now" : "alert in " + duration(seconds);
 const ago = seconds => seconds == null ? "age unknown" : duration(seconds) + NB + "ago";
 const clock = at => RoomChart.clock(at);
@@ -99,7 +108,7 @@ function reading(v, key) {
     if (!block || !current) { out.chip = "No current value"; return out; }
     if (block.state !== "current") {
       out.fresh = "word";
-      out.word = block.message || {calibrating: "Calibrating", establishing_baseline: "Establishing baseline"}[block.state] || "No current value";
+      out.word = block.message || (block.state === "establishing_baseline" ? baselineText(block, since) : {calibrating: "Calibrating"}[block.state]) || "No current value";
       out.chip = out.word + " · " + source;
       return out;
     }
@@ -265,9 +274,13 @@ function renderAttention(v, failed) {
   $("ack").elements.alert_id.value = ack ? status.restored_id : "";
   $("att-ack-text").textContent = ack ? restored.map(r => r.text).join(" · ") : "";
 
-  const waits = current ? status.limit_pending || [] : [];
+  const faultPage = PAGE === "index" || PAGE === "system";
+  const faultWaits = current && faultPage ? status.fault_pending || [] : [];
+  const faultText = e => `${e.name}: ${e.text} for ${duration(e.elapsed_s + since)} · ${alertIn(e.remaining_s - since)}`;
+  const limitWaits = current ? status.limit_pending || [] : [];
+  const waits = [...limitWaits, ...faultWaits];
   rows.pending.hidden = !waits.length;
-  const waitText = e => `${condition(e, e.metric)} for ${duration(e.elapsed_s + since)} · ` +
+  const waitText = e => e.key ? faultText(e) : `${condition(e, e.metric)} for ${duration(e.elapsed_s + since)} · ` +
     `${alertIn(e.hold_s - e.elapsed_s - since)} if it continues · now ${withUnit(e.value, e.metric)}`;
   $("att-pending-text").textContent = waits.length ? waitText(waits[0]) + (compact && waits.length > 1 ? " · and " + (waits.length - 1) + " more" : "") : "";
   $("att-pending-sub").textContent = compact ? "" : waits.slice(1).map(waitText).join(" · ");
@@ -291,10 +304,10 @@ function renderAttention(v, failed) {
   $("att-calm-text").textContent = text;
 
   // Announce only changes in what needs attention, never each refresh.
-  const key = failed ? "failed" : !current ? "stale" : [redKeys.join(), ack ? "ack" : "", waits.map(e => e.metric).join()].join("|");
+  const key = failed ? "failed" : !current ? "stale" : [redKeys.join(), ack ? "ack" : "", waits.map(e => e.metric || e.key).join()].join("|");
   if (lastAnnounced !== null && key !== lastAnnounced) {
     $("att-live").textContent = red.length ? "Alerting: " + red.map(t => t.split(" for ")[0]).join("; ") + "." :
-      ack ? "Restored alerts to acknowledge." : waits.length ? "Limit breach pending." : lab + ". " + text;
+      ack ? "Restored alerts to acknowledge." : limitWaits.length ? "Limit breach pending." : waits.length ? "Fault alert pending." : lab + ". " + text;
   }
   lastAnnounced = key;
 }
@@ -710,7 +723,7 @@ function renderSystem(v) {
     b.measurement_age_s == null ? "—" : ago(b.measurement_age_s),
     status?.bosch_iaq ? `Bosch accuracy ${status.bosch_iaq.accuracy ?? "unknown"} of 3 · gas sensor ${status.gas_sensor_fault ? "fault" : word(status.gas_calibration)}` : "—");
   const d = h.dust;
-  const baseline = status?.dust_ugm3 ? (status.dust_ugm3.state === "establishing_baseline" ? "Establishing baseline" : "Baseline established") : "—";
+  const baseline = status?.dust_ugm3 ? (status.dust_ugm3.state === "establishing_baseline" ? baselineText(status.dust_ugm3, since) : "Baseline established") : "—";
   pathRow("dust", !known(d) ? "none" : d.alert_active ? "red" : d.state === "fresh" ? "green" : "amber",
     !known(d) ? unknown : d.alert_active ? (dustFault(status?.dust) || "Readings missing, alert active") : d.state === "fresh" ? "Readings current" : "Readings " + word(d.state),
     d.age_s == null ? "—" : ago(d.age_s), baseline);
@@ -865,10 +878,39 @@ async function refresh() {
   }
 }
 
+// CR-24: the Silence, Acknowledge and Occupancy forms post in the background, then the page refreshes
+// at once and once more after the monitor's next request check (0.5 s). Without script, the forms
+// post as before. A refused post (409, 400) goes the normal way, so the page shows its message.
+function wireControls() {
+  const later = () => { refresh(); setTimeout(refresh, 700); };
+  for (const id of ["silence", "ack", "occupancy-form"]) {
+    const form = $(id);
+    if (!form) continue;
+    form.addEventListener("submit", async event => {
+      if (event.defaultPrevented || !window.FormData) return;
+      event.preventDefault();
+      let data;
+      try { data = new FormData(form, event.submitter); } catch (error) { data = new FormData(form); }
+      try {
+        const response = await fetch(form.action, {method: "POST", body: new URLSearchParams(data), redirect: "follow"});
+        if (!response.ok) throw new Error("refused");
+        later();
+      } catch (error) {
+        if (event.submitter?.name) {
+          const hidden = document.createElement("input");
+          hidden.type = "hidden"; hidden.name = event.submitter.name; hidden.value = event.submitter.value;
+          form.append(hidden);
+        }
+        form.submit();
+      }
+    });
+  }
+}
 function pressGroup(buttons, chosen) {
   for (const button of buttons) button.setAttribute("aria-pressed", String(button === chosen));
 }
 function wire() {
+  wireControls();
   if (PAGE === "index") {
     const buttons = document.querySelectorAll(".chart-card .seg button");
     for (const button of buttons) button.addEventListener("click", () => {
@@ -937,3 +979,4 @@ function wire() {
 }
 wire();
 refresh();
+setTimeout(refresh, 700);  // a page loaded after a form post (limits) shows the monitor's change

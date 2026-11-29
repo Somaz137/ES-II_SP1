@@ -9,7 +9,7 @@ import math
 # dust_input_at_zero report are not readings.
 DUST_BELOW_FLOOR = "Dust reading below the not-connected floor."
 
-# The board sends raw sums and counts; the host decides. These are the defaults; runtime.yaml
+# The board sends raw sums and counts; the host decides. These are the defaults; the runtime section of config.yaml
 # (dust_min_samples, dust_divider_ratio) overrides them.
 DUST_MIN_SAMPLES = 100
 DUST_DIVIDER_RATIO = 2
@@ -138,15 +138,17 @@ class DustBaseline:
 
     Keeps the sum and count of readings per bucket_s, so memory is bounded by
     window_s / bucket_s. Only buckets with BASELINE_BUCKET_MIN_READINGS or more readings count.
-    The baseline exists only after an unbroken run of fresh records lasting
-    min_s. Two records more than gap_s apart (a long gap, not one lost record),
-    or reset() on a dust fault, clear everything. A shorter gap neither clears the
-    history nor restarts the run. The history is in memory; at start, rebuild() fills it again
-    from the stored values.
+    The baseline exists only after an unbroken run of fresh records lasting min_s. A gap up to
+    gap_s (one lost record) changes nothing. A gap over gap_s and up to keep_s is a short outage
+    (sensor unplugged, board without power, monitor stopped): a ready baseline stays, and a run
+    that was not ready starts again with the data kept. A gap over keep_s clears everything,
+    because the sensor may have been changed or moved. keep_s defaults to gap_s (no short outage).
+    The history is in memory; at start, rebuild() fills it again from the stored values.
     """
 
-    def __init__(self, window_s, min_s, gap_s, bucket_s=60):
+    def __init__(self, window_s, min_s, gap_s, keep_s=None, bucket_s=60):
         self.window_s, self.min_s, self.gap_s, self.bucket_s = window_s, min_s, gap_s, bucket_s
+        self.keep_s = gap_s if keep_s is None else max(keep_s, gap_s)
         self.buckets = deque(maxlen=int(math.ceil(window_s / bucket_s)) + 1)
         self.run_start = None
         self.last_at = None
@@ -158,21 +160,22 @@ class DustBaseline:
     def rebuild(self, rows, now):
         """Fill the baseline from stored (at, dust_mv) rows, at on the same clock as now.
 
-        The rows pass the same rules as live records (a gap over gap_s clears, the run must last
-        min_s). Rows outside the last window_s, or after now (a clock jump), are ignored.
-        The gap between the last stored row and the first live record is the restart itself,
-        so it does not clear the rebuilt baseline.
+        The rows pass the same rules as live records. Rows outside the last window_s, or after
+        now (a clock jump), are ignored. The gap between the last stored row and the first live
+        record is the restart: it is an outage like any other (kept up to keep_s).
         """
         self.reset()
         for at, sensor_mv in sorted(rows):
             if now - self.window_s < at <= now:
                 self.add(sensor_mv, at)
-        self.last_at = None  # the first live record may be far away: that gap is the restart
 
     def add(self, sensor_mv, at):
         """Record one fresh voltage at monotonic time `at`."""
-        if self.last_at is not None and at - self.last_at > self.gap_s:
+        if self.last_at is not None and at - self.last_at > self.keep_s:
             self.reset()
+        elif self.last_at is not None and at - self.last_at > self.gap_s:
+            if self.run_start is not None and self.last_at - self.run_start < self.min_s:
+                self.run_start = None  # a short outage while learning: the run starts again
         if self.run_start is None:
             self.run_start = at
         self.last_at = at
@@ -184,6 +187,12 @@ class DustBaseline:
             self.buckets.append([key, sensor_mv, 1])
         while self.buckets and (self.buckets[0][0] + 1) * self.bucket_s <= at - self.window_s:
             self.buckets.popleft()
+
+    def seconds_left(self, at):
+        """Seconds until the baseline can exist: min_s minus the age of the unbroken run. None with no run."""
+        if self.run_start is None:
+            return None
+        return max(0.0, self.min_s - (at - self.run_start))
 
     def value(self, at):
         """The baseline in mV, or None while it is being established."""

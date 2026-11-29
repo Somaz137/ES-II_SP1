@@ -21,7 +21,7 @@ def one_reading_makes_a_baseline_bucket(monkeypatch):
     import room_session
     monkeypatch.setattr(dust, "BASELINE_BUCKET_MIN_READINGS", 1)
     monkeypatch.setattr(room_session, "DustBaseline",
-                        lambda window_s, min_s, gap_s: dust.DustBaseline(window_s, min_s, gap_s, bucket_s=1))
+                        lambda window_s, min_s, gap_s, **kw: dust.DustBaseline(window_s, min_s, gap_s, bucket_s=1, **kw))
 
 
 def system(dust=None, min_s=9):
@@ -155,14 +155,15 @@ def test_dust_establishes_a_baseline_before_showing_an_estimate(tmp_path):
     assert status["dust"]["calibration"] == "automatic_baseline"
 
 
-def test_dust_fault_clears_the_baseline(tmp_path):
+def test_short_dust_fault_keeps_the_baseline(tmp_path):
     room = Room(tmp_path, system(min_s=3))
     room.step(0, reading(), dust_mv=920)
     assert room.step(3, reading(), dust_mv=930)["dust_ugm3"]["state"] == "current"
     room.step(6, reading(), dust_mv=None)
     room.state = process_serial_line(room.state, '{"type":"dust_error"}', 6)
     assert room.step(6)["dust_ugm3"]["state"] == "unavailable"
-    assert room.step(9, reading(), dust_mv=990)["dust_ugm3"]["state"] == "establishing_baseline"
+    block = room.step(9, reading(), dust_mv=990)["dust_ugm3"]
+    assert block["state"] == "current" and block["baseline_mv"] == 920
 
 
 def test_one_lost_dust_record_keeps_the_baseline(tmp_path):
@@ -174,11 +175,19 @@ def test_one_lost_dust_record_keeps_the_baseline(tmp_path):
     assert block["state"] == "current" and block["baseline_mv"] == 920
 
 
-def test_dust_gap_over_baseline_gap_s_resets_the_baseline(tmp_path):
+def test_dust_outage_up_to_baseline_keep_s_keeps_the_baseline(tmp_path):
     room = Room(tmp_path, system(min_s=3))
     room.step(0, reading(), dust_mv=920)
     room.step(3, reading(), dust_mv=930)
-    assert room.step(70, reading(), dust_mv=930)["dust_ugm3"]["state"] == "establishing_baseline"
+    block = room.step(1803, reading(), dust_mv=930)["dust_ugm3"]  # 30 min without dust records
+    assert block["state"] == "current" and block["baseline_mv"] == 920
+
+
+def test_dust_outage_over_baseline_keep_s_resets_the_baseline(tmp_path):
+    room = Room(tmp_path, system(min_s=3))
+    room.step(0, reading(), dust_mv=920)
+    room.step(3, reading(), dust_mv=930)
+    assert room.step(1804, reading(), dust_mv=930)["dust_ugm3"]["state"] == "establishing_baseline"
 
 
 def test_a_gap_over_the_reading_limit_keeps_the_alert_and_restarts_the_clear_count(tmp_path):
@@ -301,14 +310,6 @@ def test_floor_setting_validated(value):
     data["dust"]["disconnected_below_mv"] = value
     with pytest.raises(ValueError):
         validate_system_settings(data)
-
-
-def test_floor_default_is_100_in_yaml_and_defaults():
-    from pathlib import Path
-    from settings import load_system_settings
-    loaded = load_system_settings(Path(__file__).resolve().parents[1] / "src" / "config" / "system.yaml")
-    assert loaded["dust"]["disconnected_below_mv"] == 100
-    assert SYSTEM_DEFAULTS["dust"]["disconnected_below_mv"] == 100
 
 
 def test_below_floor_records_give_no_dust_estimate_or_baseline(tmp_path):
@@ -497,4 +498,16 @@ def test_estimate_shows_at_once_after_restart_with_stored_values(tmp_path):
     waiting = room.step(1201, reading())
     assert waiting["dust"]["status"] == "waiting_for_first_measurement"
     block = room.step(1500, reading(), dust_mv=1000)["dust_ugm3"]  # the restart took 300 s
+    assert block["state"] == "current" and block["baseline_mv"] == 900
+
+
+def test_rebuild_ignores_stored_values_below_the_no_sensor_floor(tmp_path):
+    """A stored no-sensor voltage (below disconnected_below_mv) must not become the clean-air baseline."""
+    room = Room(tmp_path, settings=system(min_s=600))
+    rows = [("dust_mv", 100000 + at, 900.0) for at in range(0, 1200, 3)]
+    rows += [("dust_mv", 100000 + at + 0.5, 20.0) for at in range(600, 660, 3)]
+    room.store.publish({}, rows, [], 101200)
+    room.state = create_monitoring_state(1200, 120, 120)
+    room.session.rebuild_baseline(wall_now=101200, mono_now=1200)
+    block = room.step(1203, reading(), dust_mv=1000)["dust_ugm3"]
     assert block["state"] == "current" and block["baseline_mv"] == 900

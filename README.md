@@ -6,7 +6,7 @@ This is a teaching prototype. It is not a medical device.
 
 ## What it does
 
-Some patients must not stay in a room that is too hot, too humid or too dusty. A caregiver cannot watch a screen all the time.
+Some patients must not stay in a room that is too hot, too humid or too dusty. A caregiver cannot keep checking the room all the time.
 Each room has one ESP32-S3 board with a BME680 sensor (temperature, humidity, pressure, gas) and a Sharp dust sensor. The board sends one reading about every 3 s over USB serial.
 The central computer (a laptop now, an NVIDIA Jetson Orin Nano as the target) runs one monitor program. It checks the readings against limits that a nurse sets, and it checks a camera to see if a person is in the room. It stores the data in SQLite and shows it on a local web dashboard.
 When a limit is broken for long enough, the dashboard shows an alert, and the board sounds a local buzzer and LED. The system covers up to 3 rooms: room 1 is real, rooms 2 and 3 are simulated.
@@ -43,7 +43,7 @@ The wiring and the pin table are in the [system reference](report/reference_file
 
 Run each step one at a time in your Ubuntu terminal:
 
-1. **Unzip the submission package and enter the folder** (or `git clone https://github.com/Somaz137/ES-II_SP1.git && cd ES-II_SP1` if using Git):
+1. **Unzip the submission package and enter the folder** (or `git clone https://github.com/Somaz137/ES-II_SP1.git Group08_RoomEnvironmentSafetyControl && cd Group08_RoomEnvironmentSafetyControl` if using Git):
 
    ```bash
    unzip Group08_RoomEnvironmentSafetyControl.zip && cd Group08_RoomEnvironmentSafetyControl
@@ -83,17 +83,62 @@ Run each step one at a time in your Ubuntu terminal:
    env/bin/python src/tools/get_person_model.py
    ```
 
+## Flash the ESP32 (optional)
+
+Do this for a new board, or when the firmware changes. The ready-built firmware is in `src/firmware/bin/` (built from `src/firmware/` at commit `93f1f9c`; checksums in `SHA256SUMS`). Connect the board through its CH343 USB port.
+
+1. **Install `esptool` (one time)** in its own environment:
+
+   ```bash
+   python3 -m venv ~/esptool-env && ~/esptool-env/bin/pip install esptool
+   ```
+
+   This needs the `python3-venv` package from step 2 of [Software and setup](#software-and-setup). If you see "ensurepip is not available", install it, delete the half-made folder, and run the command again:
+
+   ```bash
+   sudo apt update && sudo apt install -y python3-venv
+   rm -rf ~/esptool-env
+   ```
+
+   *Expected result:* `~/esptool-env/bin/esptool version` prints a version number.
+
+2. **Stop the monitor** if it runs (Ctrl+C). The port must be free: `fuser /dev/ttyACM0` shows nothing.
+
+3. **Flash the board** from the project folder:
+
+   ```bash
+   cd src/firmware/bin
+   ~/esptool-env/bin/esptool --chip esp32s3 --port /dev/ttyACM0 --baud 921600 write-flash \
+     0x0 room_environment_safety_control_bme680.ino.bootloader.bin \
+     0x8000 room_environment_safety_control_bme680.ino.partitions.bin \
+     0xe000 boot_app0.bin \
+     0x10000 room_environment_safety_control_bme680.ino.bin
+   cd ../../..
+   ```
+
+   *Expected result:* `Hash of data verified.`
+
+4. **Check the sensors** *(optional)* (60 s; every line shows `PASS`):
+
+   ```bash
+   env/bin/python src/tools/sensor_check.py --port /dev/ttyACM0 --seconds 60
+   ```
+
+After a change to the firmware code, build new files with `arduino-cli` (see [src/firmware/README.md](src/firmware/README.md#build-commands)) and replace the files in `src/firmware/bin/`.
+
 ## How to run (with hardware)
 
 Run the monitor and dashboard in two separate terminals from the project root folder.
 
-1. **Find your connected ESP32-S3 board and webcam device paths:**
+1. *(Optional, with step 2)* **Find your connected ESP32-S3 board and webcam device paths.** Steps 1 and 2 go together: do both to register the rooms from the terminal, or skip both and go to step 3.
 
    ```bash
    ls /dev/serial/by-id/ /dev/v4l/by-id/
    ```
 
-2. **Register the rooms** (Room 1 uses real hardware; Rooms 2 and 3 run simulated):
+2. *(Optional, with step 1)* **Register the rooms from the terminal** (Room 1 uses real hardware; Rooms 2 and 3 run simulated). To add the rooms on the dashboard instead, skip steps 1 and 2 and go to step 3. You add the rooms in step 6.
+
+   The commands below are a sample only. Replace the board and camera paths with the names that step 1 shows on your computer.
 
    ```bash
    env/bin/python src/monitor.py --add-room "Room 1" --board /dev/serial/by-id/usb-Espressif_ESP32-S3-... --camera /dev/v4l/by-id/usb-...-video-index0
@@ -122,12 +167,70 @@ Run the monitor and dashboard in two separate terminals from the project root fo
 5. **Open the dashboard in your browser** (or launch it from a terminal):
 
    ```bash
-   xdg-open [http://127.0.0.1:5000](http://127.0.0.1:5000)
+   xdg-open http://127.0.0.1:5000
    ```
 
-   Set the patient limits on the **Patient limits** page of each room (the system ships with no default patient limits in live mode).
+6. **Add the rooms on the dashboard** (only if you skipped steps 1 and 2). Open the **Rooms** page (http://127.0.0.1:5000/rooms). For each room, enter a name, choose the board (or `simulated`) and the camera from the lists, and click **Add room**. The lists show only the boards and cameras that are plugged in. The monitor starts each new room at once, with no restart.
 
-You can also add or remove rooms on the **Rooms** page of the dashboard. To start at boot with `systemd`, see the [system reference](report/reference_files/SYSTEM_REFERENCE.md#start-at-boot-and-restart-after-a-fault-systemd). For opt-in view-only online access, see [Online access](report/reference_files/SYSTEM_REFERENCE.md#online-access-opt-in-sign-in-needed).
+7. **Set the patient limits for each room.** The system ships with no default patient limits in live mode, so no limit alert can start until you set them.
+
+   - Open the room (click its card on the **All rooms** page), then open its **Patient limits** page (http://127.0.0.1:5000/room/&lt;id&gt;/limits).
+   - Enter the **Lower limit** and the **Upper limit** for temperature and humidity. Use **Remove limit** for a measurement that needs no limit.
+   - Enter the **Sustained time**: how long a value must stay outside a limit before the alert starts.
+   - Click **Save limits**. The **In force now** box on the same page shows the limits that the monitor uses.
+
+You can also add or remove rooms on the **Rooms** page of the dashboard. To start at boot with `systemd`, see the [system reference](report/reference_files/SYSTEM_REFERENCE.md#start-at-boot-and-restart-after-a-fault-systemd). For online access, see [Online access (optional)](#online-access-optional).
+
+## Online access (optional)
+
+Online access gives a public link to the dashboard through a free Cloudflare quick tunnel. Everyone who opens the link must sign in with a user name and an 8-digit PIN.
+
+1. **Install `cloudflared` (one time).** No Cloudflare account is needed. On a laptop (x86-64):
+
+   ```bash
+   curl -L -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+   sudo dpkg -i cloudflared.deb
+   ```
+
+   On a Jetson (ARM), use `cloudflared-linux-arm64.deb` in the same commands.
+
+2. **Check the installation:**
+
+   ```bash
+   cloudflared --version
+   ```
+
+3. **Make the first admin user (one time).** Replace `<name>` with your user name: 2 to 32 characters, letters, digits and `_`, starting with a letter. Capital letters are changed to small letters, so `Somaz` becomes `somaz`. The command asks for an 8-digit PIN two times.
+
+   ```bash
+   env/bin/python src/dashboard.py --add-user <name> --role admin
+   ```
+
+   *(Optional)* Check that the user was added. The list shows each user name and its role:
+
+   ```bash
+   env/bin/python src/dashboard.py --list-users
+   ```
+
+4. **Open Terminal 1** and start the monitor:
+
+   ```bash
+   env/bin/python src/monitor.py
+   ```
+
+5. **Open Terminal 2** and start the dashboard with online access (in place of the normal dashboard command):
+
+   ```bash
+   env/bin/python src/dashboard.py --online
+   ```
+
+6. **Find the public link.** Open http://127.0.0.1:5000 on this computer and go to the **System** page. After a few seconds it shows a `https://....trycloudflare.com` link with a **Copy link** button.
+
+7. **Send the link to the users.** They sign in with their user name and PIN. A sign-in lasts 8 hours.
+
+8. **To stop online access,** push Ctrl+C in Terminal 2. To keep the local dashboard, start it again without `--online`.
+
+The link changes each time the dashboard starts with `--online`. On this computer, the local dashboard needs no sign-in. If online access does not start, the dashboard prints the reason at start, and the **System** page shows it. More detail is in the [system reference](report/reference_files/SYSTEM_REFERENCE.md#online-access-opt-in-sign-in-needed).
 
 ## How to run the demo (synthetic, no hardware)
 
@@ -169,8 +272,8 @@ Run the automated offline test suite (no hardware required):
 env/bin/python -m pytest -q tests/
 ```
 
-The tests need no hardware. Expect a line like `1187 passed` (the number grows with the project). A saved run is in `tests/test_output.txt`.
-The five firmware host tests need `g++`:
+The tests need no hardware. Expect a line like `1191 passed` (the number grows with the project). A saved run is in `tests/test_output.txt`.
+The six firmware host tests need `g++`:
 
 ```text
 for t in bsec_serial_format alarm_command sharp_dust_limits host_command bus_recovery i2c_retry; do g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t || break; done
@@ -178,21 +281,23 @@ for t in bsec_serial_format alarm_command sharp_dust_limits host_command bus_rec
 
 ## Configuration
 
-Every tunable value is in `src/config/`. See [src/config/README.md](src/config/README.md). The files hold no secrets. Technical settings load once at monitor start.
+Every tunable value is in one file, [src/config.yaml](src/config.yaml). It has three sections: `system`, `runtime` and `alerts`. The file holds no secrets, and [src/config.example.yaml](src/config.example.yaml) is a safe copy of it (to start from the copy: `cp src/config.example.yaml src/config.yaml`). Technical settings load once at monitor start: restart the monitor after an edit. A wrong, missing or unknown section or key stops the start with a message that names it. Use `--config FILE` on `monitor.py` or `dashboard.py` to read another file.
 
-| Value | File | Default | What it does |
+Two private files stay in `src/config/` and git ignores them, so a fresh clone does not have them: `online_secret.yaml` (optional session key for online sign-in; the code only reads it, and without it the dashboard makes a new key at each start) and `online_users.yaml` (online user names, roles and PIN hashes; the `--add-user` command and the Users page make it). The demo and the tests do not need them. To make the users file, run `python src/dashboard.py --add-user NAME --role admin`.
+
+| Value | Section of `src/config.yaml` | Default | What it does |
 |---|---|---|---|
-| `max_rooms` | `system.yaml` | 3 | The most rooms one monitor runs. |
-| `dust.upper_limit`, `dust.hold_s` | `system.yaml` | `no_limit` | The dust system limit. Off as shipped. |
-| `limit_clear` | `system.yaml` | 0.3 C, 2 %, 6 s | How far inside the limit a value must be, and for how long, to end a limit alert. |
-| `dust_index.breakpoints` | `system.yaml` | EPA table | The table for the air quality index and its words. |
-| `communication_timeout_s`, `sensor_error_timeout_s` | `alerts.yaml` | 120 s | How long without contact or without a good sensor before a fault alert. |
-| `reading_gap_limit_s` | `runtime.yaml` | 10 s | A reading older than this is not current. |
-| `fault_check_interval_s` | `runtime.yaml` | 5 s | How often the monitor checks timers and resends the alarm level. |
-| `camera_interval_s`, `person_confidence` | `runtime.yaml` | 5 s, 0.5 | How often the camera is checked, and the lowest person score that counts. |
-| `occupancy_confirm_s`, `occupancy_hold_s` | `runtime.yaml` | 120 s, 900 s | When a room counts as occupied, and how long it stays so. |
-| `readings_retention_days`, `events_retention_days` | `runtime.yaml` | 30, 90 | How long data is kept. |
-| `not_watched_after_s` | `runtime.yaml` | 60 s | When the dashboard shows the red "not watched" cover. |
+| `max_rooms` | `system` | 3 | The most rooms one monitor runs. |
+| `dust.upper_limit`, `dust.hold_s` | `system` | `no_limit` | The dust system limit. Off as shipped. |
+| `limit_clear` | `system` | 0.3 C, 2 %, 6 s | How far inside the limit a value must be, and for how long, to end a limit alert. |
+| `dust_index.breakpoints` | `system` | EPA table | The table for the air quality index and its words. |
+| `communication_timeout_s`, `sensor_error_timeout_s` | `alerts` | 60 s | How long without contact or without a good sensor before a fault alert. |
+| `reading_gap_limit_s` | `runtime` | 10 s | A reading older than this is not current. |
+| `fault_check_interval_s` | `runtime` | 5 s | How often the monitor checks timers and resends the alarm level. |
+| `camera_interval_s`, `person_confidence` | `runtime` | 5 s, 0.5 | How often the camera is checked, and the lowest person score that counts. |
+| `occupancy_confirm_s`, `occupancy_hold_s` | `runtime` | 120 s, 900 s | When a room counts as occupied, and how long it stays so. |
+| `readings_retention_days`, `events_retention_days` | `runtime` | 30, 90 | How long data is kept. |
+| `not_watched_after_s` | `runtime` | 60 s | When the dashboard shows the red "not watched" cover. |
 
 The patient limits (temperature and humidity) are not in these files. A nurse sets them on the dashboard for each room.
 
@@ -222,4 +327,4 @@ The patient limits (temperature and humidity) are not in these files. A nurse se
 | [report/reference_files/SYSTEM_REFERENCE.md](report/reference_files/SYSTEM_REFERENCE.md) | The full technical description: every file, every rule, the hardware results. |
 | [report/reference_files/PYTHON_FILE_GUIDE.md](report/reference_files/PYTHON_FILE_GUIDE.md) | What each Python file and test does. |
 | [src/firmware/README.md](src/firmware/README.md) | The board sketch, the build commands and the hardware checklist. |
-| [demo/](demo/), [data/](data/), [presentation/](presentation/) | Screenshots, sample data and the slide outline. |
+| [demo/](demo/), [data/](data/) | Screenshots and sample data. The `presentation/` folder is for `slides.pdf` and the slides source (TODO: group). |

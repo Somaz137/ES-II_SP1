@@ -129,14 +129,6 @@ def test_page_shows_back_in_range_ends_in_n_s():
     assert "clearing_ends_in_s" in script and "Back in range" in script and "alert ends in" in script
 
 
-def test_margin_settings_are_in_system_yaml():
-    from pathlib import Path
-    from settings import SYSTEM_DEFAULTS, load_system_settings
-    loaded = load_system_settings(Path(__file__).resolve().parents[1] / "src" / "config" / "system.yaml")
-    assert loaded["limit_clear"] == {"margin": {"temp_c": 0.3, "humidity_pct": 2.0, "dust_pct": 10}, "clear_s": 6}
-    assert SYSTEM_DEFAULTS["limit_clear"] == loaded["limit_clear"]
-
-
 # ---- sensor alerts: three good readings in a row ----
 
 def test_sensor_alert_ends_after_3_good_readings():

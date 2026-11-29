@@ -38,7 +38,7 @@ Two ideas from the domain are worth one sentence each:
 - **A sustained breach.** A value that crosses a limit for one second is usually noise. An alert starts only when the value stays outside the limit for a set time. It ends only when the value is a small margin inside the limit for a few seconds. This stops an alert from flickering on and off.
 - **Three families of alert.** A communication alert means the board is silent. A sensor alert means a sensor reports errors. A limit alert means a value is outside a limit. They are kept apart, because they need different actions. Only limit alerts sound the buzzer.
 
-The air quality index shown on the dashboard is computed from the dust sensor reading with the US EPA PM2.5 table. The table is in `src/config/system.yaml` with its source. The words (Good, Moderate, and so on) are the EPA category names. They are not project health advice.
+The air quality index shown on the dashboard is computed from the dust sensor reading with the US EPA PM2.5 table. The table is in `src/config.yaml` (`system` section) with its source. The words (Good, Moderate, and so on) are the EPA category names. They are not project health advice.
 
 ## 3. How the system works
 
@@ -81,7 +81,7 @@ Rooms 2 and 3 are simulated boards. Every page of a simulated room shows "SIMULA
 
 ## 5. The decision logic
 
-All rules are in plain language below. The numbers are defaults in `src/config/`.
+All rules are in plain language below. The numbers are defaults in `src/config.yaml`.
 
 **Limits.** A nurse sets a lower and upper limit for temperature and humidity for each room, or "no limit". A limit alert starts when a value stays outside the limit for the sustained time. It needs two conditions: the room is occupied, and the reading is current (at most 10 s old). It ends when the value is a margin inside the limit (0.3 C, 2 % RH) for 6 s, or when the room is no longer occupied, or when the limits change. A dust system limit exists in `system.yaml`. It is off as shipped.
 
@@ -99,7 +99,7 @@ All rules are in plain language below. The numbers are defaults in `src/config/`
 
 The host sends the level at each change and again every 5 s, so a board reset is corrected within 5 s. "Silence alarm" stops the buzzer for the alerts shown. A new alert sounds again.
 
-**Dust estimate.** `max(0, sensor_mv - baseline_mv) * 1000 / 5000` micrograms per cubic metre, with Sharp's typical sensitivity. The baseline is the lowest one-minute mean in the last 24 hours. The estimate shows after 10 minutes of unbroken records. The air quality index comes from this estimate with the US EPA PM2.5 table.
+**Dust estimate.** `max(0, sensor_mv - baseline_mv) * 1000 / 5000` micrograms per cubic metre, with Sharp's typical sensitivity. The baseline is the lowest one-minute mean in the last 24 hours. The estimate shows after 5 minutes of unbroken records (`baseline_min_s`, 300 s). The air quality index comes from this estimate with the US EPA PM2.5 table.
 
 **Watching the watcher.** If the monitor stops, no alert can come. So the dashboard shows a full red cover "Monitor not recovered since HH:MM, the patient is not watched" when the monitor status is older than 60 s. Under systemd, the monitor tells the system manager "alive" at each good cycle, and the manager restarts it if this stops (`WatchdogSec=30`).
 

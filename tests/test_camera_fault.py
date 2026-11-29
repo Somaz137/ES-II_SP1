@@ -1,4 +1,5 @@
 """CR-11, CR-12, CR-10: the camera fault alert, the empty-room rule and the manual occupancy setting."""
+from config_helper import SHIPPED, section
 import sys
 import time
 from types import SimpleNamespace
@@ -261,9 +262,9 @@ def test_manual_occupied_event_says_it_stays():
 
 def test_old_override_key_refused(tmp_path):
     from settings import load_runtime_settings
-    path = tmp_path / "runtime.yaml"
-    path.write_text("fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
-                    "occupancy_override_s: 900\n")
+    path = tmp_path / "config.yaml"
+    path.write_text(section("runtime", "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
+                    "occupancy_override_s: 900\n"))
     with pytest.raises(ValueError, match="not_occupied_override_s"):
         load_runtime_settings(path)
 
@@ -273,8 +274,8 @@ def test_new_runtime_keys_are_validated(tmp_path):
     base = "fault_check_interval_s: 5\nserial_retry_interval_s: 5\nserial_poll_interval_s: 0.05\n"
     for bad in ("camera_clear_checks: 0", "camera_clear_checks: 2.5", "camera_fault_after_s: 0",
                 "occupied_reminder_s: -1", "not_occupied_override_s: true"):
-        path = tmp_path / "runtime.yaml"
-        path.write_text(base + bad + "\n")
+        path = tmp_path / "config.yaml"
+        path.write_text(section("runtime", base + bad + "\n"))
         with pytest.raises(ValueError):
             load_runtime_settings(path)
 
