@@ -24,8 +24,15 @@ camera_interval_s: 5
 # occupancy_confirm_fraction: 0.75
 # Seconds that "occupied" holds after the last sighting.
 # occupancy_hold_s: 900
-# Seconds that a manual "Occupied" overrides the camera.
-# occupancy_override_s: 900
+# A manual "Occupied" stays until a person presses Automatic. A manual "Not occupied" returns to
+# the camera after this many seconds (a forgotten one would leave the room unwatched).
+# not_occupied_override_s: 900
+# The page shows a reminder when a manual "Occupied" has been in force this long (8 h). One event.
+# occupied_reminder_s: 28800
+# Camera fault alert: no good check (a check that is not "failed") for this long.
+# camera_fault_after_s: 120
+# Good checks in a row that end the camera fault alert.
+# camera_clear_checks: 3
 # Person detector confidence (more than 0, less than 1).
 # person_confidence: 0.5
 # Raw reading retention in days (1 to 30).

@@ -59,24 +59,26 @@ def test_hold_ends_after_900_s():
     assert rule.state(1010)["state"] == "not_seen"
 
 
-def test_camera_failure_keeps_hold_then_unknown():
+def test_camera_failure_keeps_hold_then_camera_fault():
     rule = entered_rule()
     feed(rule, ["failed"] * 89, start=120)  # t=120..1000
     s = rule.state(1000)
     assert s["state"] == "occupied"
     assert s["camera_working"] is False
     rule.add("failed", 1010)
-    assert rule.state(1010)["state"] == "unknown"
+    assert rule.state(1010)["state"] == "camera_fault"
 
 
-def test_failed_camera_before_entry_is_unknown():
+def test_failed_camera_before_entry_is_starting_then_a_fault():
     rule = make()
     feed(rule, ["failed"] * 5)
-    assert rule.state(40)["state"] == "unknown"
+    assert rule.state(40)["state"] == "camera_starting"
+    feed(rule, ["failed"] * 8, start=50)
+    assert rule.state(120)["state"] == "camera_fault"
 
 
-def test_no_checks_is_unknown():
-    assert make().state(0)["state"] == "unknown"
+def test_no_checks_is_camera_starting():
+    assert make().state(0)["state"] == "camera_starting"
 
 
 def test_bounded_memory():

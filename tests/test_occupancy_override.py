@@ -42,9 +42,9 @@ def test_manual_occupied_and_not_occupied_apply():
     assert info == {"mode": "not_occupied", "set_at": 1000, "set_from": "local", "expires_at": 1900}
 
 
-def test_override_expires_at_900_s():
-    override = parse_override(request("occupied", 1000))
-    assert resolve("unknown", override, 1899, 900)[0] == "occupied"
+def test_not_occupied_override_expires_at_900_s():
+    override = parse_override(request("not_occupied", 1000))
+    assert resolve("unknown", override, 1899, 900)[0] == "not_occupied"
     assert resolve("unknown", override, 1900, 900) == ("unknown", None, None)
     assert resolve("unknown", None, 1900, 900) == ("unknown", None, None)
 
@@ -63,10 +63,10 @@ def test_auto_parses_to_none_and_good_request_keeps_fields():
 
 def test_override_survives_restart_until_expiry():
     session, camera = FakeSession(), FakeCamera()
-    fresh = OverrideTracker(FakeStore(request("occupied", 700)), session, camera, 900)
+    fresh = OverrideTracker(FakeStore(request("not_occupied", 700)), session, camera, 900)
     fresh.poll(1000, 50, log=False)
-    assert fresh.resolve("unknown", 1000)[:2] == ("occupied", "manual")
-    old = OverrideTracker(FakeStore(request("occupied", 0)), session, camera, 900)
+    assert fresh.resolve("unknown", 1000)[:2] == ("not_occupied", "manual")
+    old = OverrideTracker(FakeStore(request("not_occupied", 0)), session, camera, 900)
     old.poll(1000, 50, log=False)
     assert old.resolve("unknown", 1000) == ("unknown", None, None)
     assert session.events == []
@@ -140,7 +140,7 @@ def test_expiry_event_shows_set_at_plus_duration_not_publish_time():
     store, session = FakeStore(), FakeSession()
     tracker = OverrideTracker(store, session, None, 900)
     base = 1_700_000_000
-    store.value = request("occupied", base, "1")
+    store.value = request("not_occupied", base, "1")
     tracker.poll(base, 1)
     tracker.resolve("unknown", base)
     tracker.resolve("unknown", base + 900 + 600)

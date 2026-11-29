@@ -146,12 +146,17 @@ function alarmState(v) {
 }
 const CHECK_RESULT = {seen: "person seen", not_seen: "no person seen", failed: "failed"};
 function occupancyView(status, current, since) {
-  if (!current) return {text: "Occupancy unknown", tone: "amber"};
+  if (!current) return {text: "No monitor status", tone: "amber"};
   const occ = status.occupancy, over = status.occupancy_override, cam = status.occupancy_camera;
   if (status.occupancy_source === "manual" && over) {
     const who = over.set_from === "online" ? "online" : "on this computer";
     const word = over.mode === "occupied" ? "Occupied" : "Not occupied";
-    return {text: `${word}: set by hand ${who} at ${clock(over.set_at)}. Returns to the camera at ${clock(over.expires_at)}.`,
+    // Manual "Occupied" has no end (expires_at is null); "Not occupied" returns to the camera.
+    const end = over.expires_at == null ? "" : ` It returns to the camera at ${clock(over.expires_at)}.`;
+    // reminder_age_s: a manual "Occupied" that has lasted long (occupied_reminder_s); its age grows each refresh.
+    const reminder = over.reminder_age_s != null
+      ? ` Occupied set by hand ${duration(over.reminder_age_s + since)} ago. Press Automatic to return to the camera.` : "";
+    return {text: `Manual: ${word} since ${clock(over.set_at)} (set ${who}). The camera does not decide.${end} Press Automatic to return to the camera.${reminder}`,
       tone: over.mode === "occupied" ? "green" : "amber"};
   }
   const age = status.occupancy_observation_age_s;
@@ -165,6 +170,9 @@ function occupancyView(status, current, since) {
     const seen = cam && cam.seen > 0 ? ` · person seen in ${cam.seen} of ${cam.checks} checks` : "";
     return {text: "No person seen" + seen + how, tone: "amber"};
   }
+  if (occ === "camera_fault") return {text: "Camera fault", tone: "red"};
+  if (occ === "camera_starting") return {text: "Camera starting", tone: "amber"};
+  if (occ === "no_camera") return {text: "No camera configured", tone: "amber"};
   if (occ === "unknown") return {text: "Occupancy unknown" + how, tone: "amber"};
   return {text: "Not occupied" + how, tone: "none"};
 }
@@ -203,6 +211,7 @@ function lastConfirmed(v) {
   const items = (status.limit_alerts || []).map(e => lower(condition(e, e.metric)));
   if (status.communication_alert_active && status.communication_timed_out) items.push("no contact with the ESP32");
   if (status.sensor_alert_active) items.push("BME680 readings not arriving");
+  if (status.camera_fault_active) items.push("camera checks are failing");
   if (status.dust?.alert_active) items.push(dustFault(status.dust)?.replace(/^D/, "d") || "dust readings not arriving");
   const alarm = status.alarm;
   const sounding = alarm && alarm.state === "confirmed" && alarm.confirmed_level === 2 && !alarm.silenced;
@@ -236,6 +245,7 @@ function renderAttention(v, failed) {
     }
     if (status.sensor_alert_active) { red.push("Sensor alert · BME680 readings are not arriving"); redKeys.push("bme"); }
     if (status.dust?.alert_active) { red.push("Sensor alert · " + (dustFault(status.dust) || "dust readings are not arriving")); redKeys.push("dust"); }
+    if (status.camera_fault_active) { red.push("Sensor alert · camera checks are failing"); redKeys.push("camera"); }
     if (status.profile_error) { red.push("The patient limits could not be loaded"); redKeys.push("profile"); }
     if (status.alarm?.state === "unreachable") { red.push("Local alarm unreachable · the LED and buzzer cannot be confirmed"); redKeys.push("alarm"); }
   }
@@ -494,9 +504,10 @@ function eventState(v, event, index) {
     const name = event.message.split(" alert")[0];
     const newest = !newer.some(e => (e.kind === "fault" || e.kind === "fault_ended") && e.message.startsWith(name + " alert"));
     if (event.kind === "fault") {
-      const active = v.current && newest && ((name === "Communication" && v.status.communication_alert_active) ||
+      const active = v.current && newest && ((name === "Communication" && v.status.communication_alert_active && v.status.communication_timed_out) ||
         (name === "BME680" && v.status.sensor_alert_active) || (name === "Gas sensor" && v.status.gas_sensor_fault) ||
-        (name !== "Communication" && name !== "BME680" && name !== "Gas sensor" && v.status.dust?.alert_active));
+        (name === "Camera" && v.status.camera_fault_active) ||
+        (name !== "Communication" && name !== "BME680" && name !== "Gas sensor" && name !== "Camera" && v.status.dust?.alert_active));
       return active ? {tone: "red", text: "Active"} : {text: "Ended"};
     }
     if (newest && v.current && restoredRows(v.status, true).some(r => r.kind === name.toLowerCase()))
@@ -663,12 +674,12 @@ function renderSystem(v) {
     !known(d) ? unknown : d.alert_active ? (dustFault(status?.dust) || "Readings missing, alert active") : d.state === "fresh" ? "Readings current" : "Readings " + word(d.state),
     d.age_s == null ? "—" : ago(d.age_s), baseline);
   const o = h.occupancy, cam = o.camera;
-  const oTone = !known(o) ? "none" : o.state === "occupied" ? "green" : o.state === "not_occupied" ? "none" : "amber";
+  const oTone = !known(o) ? "none" : o.state === "occupied" ? "green" : o.state === "not_occupied" ? "none" : o.state === "camera_fault" ? "red" : "amber";
   const sighting = cam && cam.last_seen_at != null ? "last person seen " + clock(cam.last_seen_at) : "no person seen yet";
   const manual = o.source === "manual" && o.override;
   pathRow("occupancy", oTone,
     !known(o) ? unknown : manual ? (o.override.mode === "occupied" ? "Occupied, set by hand" : "Not occupied, set by hand")
-      : o.state === "occupied" ? "Room occupied" : o.state === "not_seen" ? "No person seen" : o.state === "unknown" ? "Occupancy unknown" : "Room not occupied",
+      : o.state === "occupied" ? "Room occupied" : o.state === "not_seen" ? "No person seen" : o.state === "camera_fault" ? "Camera fault" : o.state === "camera_starting" ? "Camera starting" : o.state === "no_camera" ? "No camera configured" : o.state === "unknown" ? "No monitor status" : "Room not occupied",
     o.observation_age_s == null ? "—" : ago(o.observation_age_s),
     o.source === "simulated" ? "Simulated occupancy, no camera in use" : o.source === "none" ? "No camera configured" :
     o.source === "camera" || manual

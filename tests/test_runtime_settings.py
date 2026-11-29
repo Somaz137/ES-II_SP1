@@ -43,7 +43,9 @@ def test_three_key_file_loads_with_defaults(tmp_path):
                                     dashboard_refresh_s=5, trends_cache_s=60, camera_interval_s=5,
                                     readings_retention_days=30, events_retention_days=90, alarm_confirm_timeout_s=2,
                                     occupancy_confirm_s=120, occupancy_confirm_fraction=0.75,
-                                    occupancy_hold_s=900, occupancy_override_s=900,
+                                    occupancy_hold_s=900, not_occupied_override_s=900,
+                                    occupied_reminder_s=28800, camera_fault_after_s=120,
+                                    camera_clear_checks=3,
                                     person_confidence=0.5)
     assert loaded == {**BASE, **RUNTIME_DEFAULTS}
 

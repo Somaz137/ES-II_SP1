@@ -387,14 +387,15 @@ def test_missing_profile_file_validates_legacy_profile(tmp_path):
 
 
 CAMERA_TIMING = dict(camera_interval_s=10, occupancy_confirm_s=120, occupancy_confirm_fraction=0.75,
-                     occupancy_hold_s=900, occupancy_override_s=900, person_confidence=0.5)
+                     occupancy_hold_s=900, not_occupied_override_s=900, person_confidence=0.5,
+                     camera_fault_after_s=120, camera_clear_checks=3)
 
 
 def test_camera_feeds_rule():
     from occupancy import CameraOccupancy
 
     camera = CameraOccupancy(0, CAMERA_TIMING, detector=object())
-    assert camera.snapshot(0)["state"] == "unknown"
+    assert camera.snapshot(0)["state"] == "camera_starting"
     for step in range(12):
         camera.record("seen", step * 10)
     assert camera.snapshot(110)["state"] == "occupied"

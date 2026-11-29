@@ -70,9 +70,14 @@ RUNTIME_DEFAULTS = {
     "occupancy_confirm_s": 120,
     "occupancy_confirm_fraction": 0.75,
     "occupancy_hold_s": 900,
-    "occupancy_override_s": 900,
+    "not_occupied_override_s": 900,
+    "occupied_reminder_s": 28800,
+    "camera_fault_after_s": 120,
+    "camera_clear_checks": 3,
     "person_confidence": 0.5,
 }
+# Keys that were renamed: the loader refuses the old name and says what the new name is.
+RENAMED_RUNTIME_KEYS = {"occupancy_override_s": "not_occupied_override_s"}
 
 
 # Longest time each kind of row is kept (days); the dashboard offers a 30-day trend, no more.
@@ -175,9 +180,15 @@ def validate_runtime_settings(data: object) -> None:
         raise ValueError("Runtime settings must be a mapping.")
     for key in keys:
         _positive(key, data.get(key))
+    for old, new in RENAMED_RUNTIME_KEYS.items():
+        if old in data:
+            raise ValueError(f"{old} was renamed to {new}. Rename the key in the runtime settings file.")
     for key in RUNTIME_DEFAULTS:
         if key in data and key not in RETENTION_MAX_DAYS:
             _positive(key, data[key])
+    clear = data.get("camera_clear_checks", RUNTIME_DEFAULTS["camera_clear_checks"])
+    if isinstance(clear, bool) or not isinstance(clear, int):
+        raise ValueError("camera_clear_checks must be a whole number of 1 or more.")
     if data["serial_poll_interval_s"] > min(
         data["fault_check_interval_s"], data["serial_retry_interval_s"]
     ):

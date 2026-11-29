@@ -82,7 +82,8 @@ def main():
     mono_origin, utc_origin = time.monotonic(), time.time()
 
     camera = CameraOccupancy(args.camera, runtime) if args.camera is not None else None
-    override = OverrideTracker(store, session, camera, runtime["occupancy_override_s"])
+    override = OverrideTracker(store, session, camera, runtime["not_occupied_override_s"],
+                               runtime["occupied_reminder_s"])
     # A manual setting made while the monitor was stopped applies at start if it has not expired.
     override.poll(time.time(), time.monotonic(), log=False)
     last_ack = store.read("communication_ack")
@@ -122,11 +123,12 @@ def main():
             displayed_alert = None
         record["communication_alert_id"] = displayed_alert
         snapshot = camera.snapshot(now, time.time()) if camera else None
-        automatic = "occupied" if args.demo else snapshot["state"] if camera else "unknown"
+        automatic = "occupied" if args.demo else snapshot["state"] if camera else "no_camera"
         occupancy, manual, info = override.resolve(automatic, time.time())
         record["occupancy_source"] = manual or ("simulated" if args.demo else "camera" if camera else "none")
         record["occupancy_override"] = info
         record["occupancy_camera"] = snapshot
+        record["camera_fault_active"] = bool(snapshot and snapshot["fault"])
         last_check = camera.last_check_at if camera else None
         record["occupancy_observation_age_s"] = None if last_check is None else now - last_check
         # Replies to BSEC state requests go out through the same send path as ALARM commands.

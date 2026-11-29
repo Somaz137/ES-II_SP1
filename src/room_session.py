@@ -28,12 +28,16 @@ def format_duration(seconds):
 # Faults that leave a restored row: fault name -> (row kind, what the row says happened).
 RESTORED_KINDS = {"Communication": ("communication", "No contact"),
                   "BME680": ("bme680", "BME680 readings missing"),
-                  "Dust": ("dust", "Dust sensor readings missing")}
+                  "Dust": ("dust", "Dust sensor readings missing"),
+                  "Camera": ("camera", "Camera checks failing")}
 RESTORED_MAX = 50
-# Status field that tells how old a fault already was when it was first seen (seconds).
-FAULT_AGE = {"Communication": lambda status: status["last_contact_age_s"],
-             "BME680": lambda status: status["measurement_age_s"],
-             "Dust": lambda status: status["dust"]["age_s"]}
+# When a fault's quiet time began, as a clock time: its first sign, not the moment the alert raised.
+FAULT_START = {
+    "Communication": lambda status, wall: wall - max(0, status["last_contact_age_s"] or 0),
+    "BME680": lambda status, wall: wall - max(0, status["measurement_age_s"] or 0),
+    "Dust": lambda status, wall: wall - max(0, status["dust"]["age_s"] or 0),
+    "Camera": lambda status, wall: (status.get("occupancy_camera") or {}).get("fault_since") or wall,
+}
 
 PATIENT = tuple(METRICS)
 
@@ -52,6 +56,15 @@ OCCUPANCY_PAUSE = {
     "not_occupied": ("occupancy_manual", "Set to not occupied by hand",
                      "because the room was set to not occupied by hand"),
 }
+OCCUPANCY_PAUSE.update({
+    "camera_fault": ("occupancy_camera_fault", "Camera fault", "because the camera is not working"),
+    "camera_starting": ("occupancy_camera_starting", "Camera starting",
+                        "because the camera has not made a good check yet"),
+    "no_camera": ("occupancy_no_camera", "No camera configured", "because no camera is configured"),
+})
+# Occupancy words for an empty room: fault alerts do not light the LED then (CR-12). The camera fault
+# is not here: the monitor cannot know who is in the room.
+EMPTY_ROOM = ("not_seen", "not_occupied")
 OCCUPANCY_UNKNOWN = ("occupancy_unknown", "Occupancy is unknown", "because occupancy is unknown")
 
 
@@ -146,8 +159,7 @@ class RoomSession:
     def track_restored(self, faults, status, wall):
         """Start the clock for a new fault; turn an ended fault into a restored row."""
         for name in faults - self.previous_faults:
-            age = FAULT_AGE.get(name, lambda _: None)(status)
-            self.fault_started[name] = wall - max(0, age or 0)
+            self.fault_started[name] = FAULT_START.get(name, lambda _, now: now)(status, wall)
         for name in sorted(self.previous_faults - faults):
             started = self.fault_started.pop(name, wall)
             if name in RESTORED_KINDS:
@@ -183,7 +195,9 @@ class RoomSession:
         keys = [(metric, breach["direction"], breach["alert_at"])
                 for metric, breach in sorted(self.breaches.items()) if breach["alert_at"] is not None]
         fault = bool(communication_fault(status) or status["sensor_alert_active"]
-                     or status["dust"]["alert_active"])
+                     or status["dust"]["alert_active"] or status.get("camera_fault_active"))
+        if status["occupancy"] in EMPTY_ROOM:
+            fault = False  # the page still shows the fault; the LED waits for a person
         connected = transport is not None and bool(transport.connected)
         level = self.alarm.update(alert_keys=keys, fault_active=fault, connected=connected,
                                   reply=reply, now=now)
@@ -472,6 +486,7 @@ class RoomSession:
             "Communication": communication_fault(status),
             "BME680": status["sensor_alert_active"],
             "Dust": dust["alert_active"],
+            "Camera": bool(status.get("camera_fault_active")),
             "Gas sensor": self.gas_fault,
             "Patient profile": profile_error is not None,
         }.items() if active_flag}

@@ -53,7 +53,7 @@ alarm.py              alarm level 0/1/2, silence, confirmation -> ALARM line to 
 occupancy.py          camera check every 5 s (YOLOX person detector, no frame saved)
 person_detector.py    YOLOX person model on OpenCV (cv2.dnn)
 occupancy_rule.py     confirmation and hold rule (pure logic)
-occupancy_override.py manual occupancy setting, 15-minute expiry
+occupancy_override.py manual occupancy setting (Occupied stays; Not occupied ends after 15 minutes)
 bsec_state_store.py   keeps the Bosch calibration state in a file, sends it back at board start
 online_tunnel.py      optional Cloudflare quick tunnel to a view-only copy of the dashboard
 ```
@@ -96,7 +96,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/online_tunnel.py` | Starts and watches `cloudflared`. | You change online access. |
 | `src/settings.py` | Loads and checks the three YAML files. Holds the defaults and the demo values. | You add a setting. |
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
-| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
+| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule, manual setting and camera fault keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
 | `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s), and `sensor_clear_readings` (3 good readings end a sensor alert). | You change the fault timeouts. |
 | `src/config/system.yaml` | The dust limit (`no_limit` as shipped), the limit-alert end rule (`limit_clear`: margins 0.3 °C, 2 % RH, 10 % of the dust limit, and 6 s), the EPA index table (`dust_index.breakpoints`), dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
 | `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
@@ -150,7 +150,9 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 | Camera (`camera_interval_s`) | 5 s | One camera check every 5 s. The camera counts as working while a check other than "failed" is at most 15 s old (3 intervals). |
 | Occupancy confirmation (`occupancy_confirm_s`, `occupancy_confirm_fraction`) | 120 s, 0.75 | The room becomes occupied when 75 % of the checks in the last 120 s saw a person (18 of 24 at a 5 s interval). The window must be full. |
 | Occupancy hold (`occupancy_hold_s`) | 900 s | Occupied stays until no check has seen a person for 900 s. |
-| Occupancy override (`occupancy_override_s`) | 900 s | A manual setting applies for 900 s, then the camera decides again. |
+| Not-occupied override (`not_occupied_override_s`) | 900 s | A manual "Not occupied" applies for 900 s, then the camera decides again. A manual "Occupied" has no end. The old key `occupancy_override_s` is refused at start. |
+| Occupied reminder (`occupied_reminder_s`) | 28800 s (8 h) | The page shows a reminder while a manual "Occupied" has lasted this long. One event is logged. |
+| Camera fault (`camera_fault_after_s`, `camera_clear_checks`) | 120 s, 3 | No good camera check (not "failed") for 120 s raises the camera fault alert. It ends after 3 good checks in a row. |
 | Person confidence (`person_confidence`) | 0.5 | The lowest person score that counts as a sighting. It must be more than 0 and less than 1. |
 | Dashboard refresh (`dashboard_refresh_s`) | 5 s | The page reloads its data every 5 s. |
 | Trend cache (`trends_cache_s`) | 60 s | The 7-day and 30-day trend answers are kept for 60 s, because the 30-day query takes about 3.6 s on the laptop. The 24-hour answer is not kept. |
@@ -160,20 +162,21 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 | Event retention (`events_retention_days`) | 90 days | The monitor deletes older events every hour. The value must be 1 to 90. The dashboard never deletes. |
 
 The laptop settings do not change the board's acquisition timing. A future option is to read an acquisition interval from the laptop YAML and send it to the board at start-up. No command format or firmware part is chosen for it. Do not add a YAML field that seems to set the board's sampling without that path, because changing the host poll delay does not change the sensor's sampling.
-A fault check detects a timeout up to about 5 s after the duration ends. Processing delays add more. Camera checks and dashboard refreshes have their own intervals. Unknown occupancy or an unconfirmed entry can delay a limit alert. Entry needs at least about 110 s of sightings at the defaults.
+A fault check detects a timeout up to about 5 s after the duration ends. Processing delays add more. Camera checks and dashboard refreshes have their own intervals. A camera fault or an unconfirmed entry can delay a limit alert. Entry needs at least about 110 s of sightings at the defaults.
 The camera interval does not set a capture frame rate or a buffering policy. Those stay open.
 
 ## Alerts and states
 
 Three alert families stay separate: communication, sensor and limit alerts.
 A fault that ends leaves an amber restored row on the dashboard, with how long it lasted and when it ended. One Acknowledge button clears all restored rows. The rows are kept in the monitor's memory, so a monitor restart removes them.
-Only limit alerts sound the buzzer. Communication, BME680 and dust faults light the LED and show on the dashboard without sound. A patient-profile fault does not light the LED (`room_session.update_alarm`).
+Only limit alerts sound the buzzer. Communication, BME680, dust and camera faults light the LED (not in an empty room) and show on the dashboard without sound. A patient-profile fault does not light the LED (`room_session.update_alarm`).
 
 | Alert | Starts when | Ends when | Local alarm |
 |---|---|---|---|
 | Communication | No reading, sensor error or dust line for 120 s. The first wait starts when the monitor starts. Alarm replies and BSEC state lines do not count as contact. | Contact returns. The LED goes off at once, and a restored row stays on the dashboard until a person acknowledges it (for example "No contact for 6 min · restored 14:32"). The dashboard cannot acknowledge during an outage. | Level 1 (LED) while contact is lost. |
 | BME680 | 120 s of sensor errors or incomplete readings with no valid reading. Repeated errors do not restart the wait, and one good reading between errors does not stop it. The wait pauses while communication is timed out. Also: no BME680 reading for 120 s while dust lines still arrive. | 3 good readings in a row (`sensor_clear_readings`). An error or an incomplete reading sets the count to zero. | Level 1 (LED). |
 | Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | 3 dust readings at or above the floor in a row. A record below the floor or an error sets the count to zero. | Level 1 (LED). |
+| Camera | No good camera check for 120 s (also during the hold, and with a manual setting). | 3 good checks in a row. | Level 1 (LED). |
 | Patient profile | The profile file is invalid. Monitoring continues on the last valid profile. | A valid file. | None. Dashboard and event only. |
 | Patient limit (temperature, humidity) | A value stays below the lower limit or above the upper limit for the sustained duration. The room must be occupied and the reading current. | The value is a margin inside the limit (`limit_clear.margin`: 0.3 °C, 2 % RH) and stays there for 6 s (`limit_clear.clear_s`), counted from the first to the latest reading inside the margin. A value between the margin and the limit sets the count to zero. The buzzer continues during the clear time, and "Silence alarm" still works. The page shows "Back in range · alert ends in N s". The alert also ends when the value crosses to the other limit, when the room is not occupied, or when the profile changes. A stale reading or a gap over 10 s does not end it: it waits for fresh readings. | Level 2 (LED and buzzer). Level 1 after "Silence alarm". |
 | System limit: dust estimate | The estimate stays above `dust.upper_limit` for `hold_s`. The baseline must exist and the room must be occupied. Off as shipped. | As for patient limits, with a margin of 10 % of the dust limit. A missing baseline also ends it. | Level 2. Level 1 after silence. |
@@ -183,7 +186,7 @@ Local alarm levels (`alarm.py`, `src/firmware/alarm_command.h`):
 | Level | When | LED | Buzzer |
 |---|---|---|---|
 | 0 | No alert. The board also starts at 0. | Off | Off |
-| 1 | A silenced limit alert, or an active communication, BME680 or dust alert. | On | Off |
+| 1 | A silenced limit alert, or an active communication, BME680, dust or camera alert. Fault alerts do not count in an empty room. | On | Off |
 | 2 | At least one limit alert that is not silenced. | On | On |
 
 - The host sends `ALARM,<level>` on each change and again at each fault check (every 5 s), so a board reset is corrected.
@@ -200,12 +203,18 @@ The camera worker (`occupancy.py`) opens the camera, reads one frame, releases i
 |---|---|---|
 | Occupied | A person was seen in at least 75 % of the checks in the last 120 s (the window must be full), or a manual "Occupied" applies. It stays occupied until no check has seen a person for 900 s (the hold). In `--demo` the room is always occupied. | Limit checks run. |
 | No person seen | The camera works, but the room is not confirmed as occupied. The page shows the progress, for example "person seen in 7 of 12 checks". | Patient-limit, air-quality and dust-limit checks pause. Running breaches end with an event. Faults do not depend on occupancy. |
-| Unknown | The camera does not work (no check other than "failed" for 30 s) and no hold applies, or there is no `--camera` option and no manual setting. | The same pause as "No person seen". |
-| Not occupied | Only a manual setting gives this state. | The same pause. The reason text says "Set to not occupied by hand". |
+| Camera fault | No good camera check for 120 s (`camera_fault_after_s`) and no hold applies. One item: the tile word, a red alert row ("Sensor alert · camera checks are failing"), level 1 for the LED and an event pair. | The same pause as "No person seen". The room does not count as empty, so the LED turns on. |
+| Camera starting | The camera is configured, and no good check has been made yet (for the first 120 s). | The same pause. |
+| No camera configured | There is no `--camera` option and no manual setting. | The same pause. |
+| Not occupied | Only a manual setting gives this state. The page says "Manual: Not occupied since HH:MM". | The same pause. The reason text says "Set to not occupied by hand". |
 
-- **Camera failure.** A failed check (no frame, a detector error or a missing model) counts as "not seen". The monitor prints the reason once on stderr. While the room is occupied, a camera failure does not end occupancy. The room stays occupied until 900 s after the last sighting. The page says that the camera is not working and shows the time of the last sighting. After the hold the state is unknown.
-- **Manual override.** The Overview page has three buttons: Automatic (camera), Occupied and Not occupied. A manual setting applies for 900 s (`occupancy_override_s`). Then the camera decides again, and the event log records the return. The page says who set it ("on this computer" or "online"), when, and when it returns to the camera. A stored setting that has not expired applies again after a monitor restart. Online, the sign-in and CSRF rules apply.
-- **A manual "Occupied" starts the camera hold.** The rule treats it as a sighting at the time of the setting. This does not add a check to the 120 s window. After the setting expires, the room stays occupied while the camera has seen the person once in the last 900 s. Without a sighting, the hold ends when the setting ends. A caregiver who sees a patient under a blanket sets "Occupied" once. After that, the camera needs one sighting per 15 minutes.
+The page says "No monitor status" when the dashboard has no current monitor status. That is a monitor fault, not a camera fault.
+
+An empty room is "No person seen" (the camera works) or a manual "Not occupied". In an empty room a fault alert (communication, BME680, dust, camera) shows on the dashboard only, and the LED stays off. When the room is occupied, or in a camera fault, the LED turns on for an active fault.
+
+- **Camera failure.** A failed check (no frame, a detector error or a missing model) counts as "not seen". The monitor prints the reason once on stderr. While the room is occupied, a camera failure does not end occupancy. The room stays occupied until 900 s after the last sighting. The page says that the camera is not working and shows the time of the last sighting. The camera fault alert shows during the hold too, and when occupancy is set by hand. After 120 s with no good check and no hold, the state is "Camera fault". The alert ends after 3 good checks in a row and leaves a restored row. A missing model file at start is a start-up error, not an alert.
+- **Manual override.** The Overview page has three buttons: Automatic (camera), Occupied and Not occupied. A manual "Occupied" stays until a person presses Automatic or the other button. A manual "Not occupied" applies for 900 s (`not_occupied_override_s`), then the camera decides again, and the event log records the return. The page says "Manual", who set it ("on this computer" or "online") and when, and that the camera does not decide. After 8 h of manual "Occupied" the page adds "Occupied set by hand N h ago. Press Automatic to return to the camera." with the age updated, and logs one event. A stored setting that has not ended applies again after a monitor restart. Online, the sign-in and CSRF rules apply.
+- **A manual "Occupied" starts the camera hold.** The rule treats it as a sighting at the time of the setting. This does not add a check to the 120 s window. After a manual "Not occupied" returns to the camera (or Automatic is pressed), the room stays occupied while the camera has seen the person once in the last 900 s. Without a sighting, the hold ends when the setting ends. A caregiver who sees a patient under a blanket sets "Occupied" once. After that, the camera needs one sighting per 15 minutes.
 - **Visitors.** The detector finds people. It cannot tell the patient from a visitor.
 - **Detector.** YOLOX from the OpenCV zoo (`object_detection_yolox_2022nov.onnx`, COCO class 0 "person"), licence Apache 2.0. `src/tools/get_person_model.py` downloads it to `src/models/` (git-ignored) and checks the pinned SHA-256. Run it once before the first camera run: `env/bin/python src/tools/get_person_model.py`. Without the model file, every check fails. The monitor prints the reason once on stderr, and the System page shows the last check as failed.
 - **System page.** The Camera row shows the model, the result of the last check (seen, no person seen or failed) and the time of the last sighting.
@@ -242,7 +251,7 @@ Other states on the dashboard:
 
 - **Calibrating** (Bosch index, System page): Bosch accuracy is 0 or 1. The page shows no Bosch value.
 - **Establishing baseline** (dust): fewer than 10 minutes of unbroken fresh dust records. The page shows no estimate. The dust check pauses. A dust fault, a gap over 60 s (`baseline_gap_s`) or a monitor restart starts the baseline again.
-- **Limit monitoring off or paused**: no profile, no limits, a reading that is not current, or occupancy that is not confirmed (no person seen, unknown, or set to not occupied by hand). The page says which.
+- **Limit monitoring off or paused**: no profile, no limits, a reading that is not current, or occupancy that is not confirmed (no person seen, camera fault, camera starting, no camera, or set to not occupied by hand). The page says which.
 
 Bosch status labels (`gas_readiness.py`):
 
@@ -289,7 +298,7 @@ The monitor needs an explicit port (`--port`) or `--demo`. It keeps one state ac
 The serial reader is non-blocking and keeps partial lines. Overlong or invalid UTF-8 input does not reset communication. After a missed periodic check, the monitor uses the current monotonic time and does not replay old times. The OS, the port or the output can delay checks. This is not a real-time guarantee.
 The terminal shows JSON records with the last complete reading, its age and its receipt time. The calendar time is an estimate from the computer clock at start. It is not the time the board measured the room. An old reading keeps its original receipt time.
 
-Both programs must use the same `--db` file (default `room.sqlite3`, in `src/`). Without `--camera`, the camera state is always unknown, so limit alerts start only while a manual "Occupied" setting applies. Before the first camera run, download the person model with `python src/tools/get_person_model.py`.
+Both programs must use the same `--db` file (default `room.sqlite3`, in `src/`). Without `--camera`, the page says "No camera configured", so limit alerts start only while a manual "Occupied" setting applies. Before the first camera run, download the person model with `python src/tools/get_person_model.py`.
 
 **Run the host from a checkout that matches the firmware.** On 25 November 2026 a "Dust alert cleared" event at 01:42 was false. The monitor ran from a folder on branch `feature/occupancy`. That host code has no 100 mV floor, so it accepted 7 to 18 mV records as dust readings. On `feature/bsec-state` and later, a value below 100 mV is "no reading".
 
@@ -487,7 +496,7 @@ Decision of 15 November 2026. It replaces the earlier rule that gas resistance a
 - `monitor.py --demo` uses a demonstration dust limit (100 µg/m³ for 30 s) so the simulator shows the alert. They are not recommendations.
 - The patient profile has an optional short label, for example "Bed 3", set in the limits form. It has at most 40 characters and no line breaks. No patient name is stored.
 - Only temperature and humidity can have patient limits. Pressure, gas resistance and dust voltage cannot. Pressure depends on the height of the place and on the weather, so no value is "correct". Each enabled measurement has a lower and upper limit. One sustained duration applies to all, and no value is selected for real use.
-- Alert text states the measurement, direction, configured limit, value and duration. A breach that has not yet lasted the sustained duration shows as pending. An alert that stops for another reason logs that reason: changed limits, unknown occupancy or readings that are no longer current.
+- Alert text states the measurement, direction, configured limit, value and duration. A breach that has not yet lasted the sustained duration shows as pending. An alert that stops for another reason logs that reason: changed limits, occupancy that is not confirmed or readings that are no longer current.
 - Frames of the camera stay in memory and are never saved.
 - With the BME680 on the bench, the index reached accuracy 3 on 25 November 2026 and shows as current, but it had no meaning while the gas reading was stuck. Since 28 November 2026 the monitor shows it as "Not available: gas sensor fault". See [BME680 gas: decision](#bme680-gas-decision).
 
@@ -497,9 +506,9 @@ Patient limits apply to temperature and humidity. Each enabled measurement has a
 The project supplies no patient limits. The demo example limit applies only to the simulator.
 A patient-limit alert starts when a breach lasts the sustained duration. It ends only when the value is a margin inside the limit for the clear time (see the alerts table). A new alert needs the full sustained duration again.
 Patient-limit alerts require occupied status and a fresh BME680 reading at most ten seconds old (`reading_gap_limit_s`).
-Unknown occupancy restarts the timer. A stale reading or a gap of more than ten seconds restarts the timer of a breach that has no alert yet. A running alert stays until fresh readings pass the clear rule.
+Occupancy that is not "occupied" (including a camera fault) restarts the timer. A stale reading or a gap of more than ten seconds restarts the timer of a breach that has no alert yet. A running alert stays until fresh readings pass the clear rule.
 A changed profile restarts all timers. An invalid profile file keeps the last valid profile and shows a profile fault.
-Communication, BME680, dust and profile fault alerts do not depend on occupancy.
+Communication, BME680, dust, camera and profile fault alerts do not depend on occupancy for their start. In an empty room (no person seen, or a manual "Not occupied") they show on the dashboard and do not light the LED.
 
 Technical settings load once at monitor start. Patient profiles apply while the monitor runs. The settings loader checks these rules: `status_stale_after_s` must exceed `fault_check_interval_s` plus the poll interval, `dashboard_refresh_s` must not exceed `status_stale_after_s`, `alarm_confirm_timeout_s` must exceed the poll interval, `readings_retention_days` must be 1 to 30, and `events_retention_days` must be 1 to 90. The two board constants `ROOM_BSEC_STATE_SAVE_MS` (6 h) and `ROOM_BSEC_STATE_WAIT_MS` (10 s) are fixed in the firmware.
 
@@ -517,7 +526,7 @@ Firmware configuration commands remain future work.
 - A patient fully under a blanket is not detected automatically. YOLOX missed a person under a blanket in every frame on 27 November 2026 (0/12 twice) and found 4/12 on 20 November. The user accepted this limitation on 27 November 2026 and chose no hardware change. The caregiver sets "Occupied" by hand. That setting starts the camera hold. A missed patient gives "No person seen", and limit alerts then pause. YOLOX found a seated person in 9/12 frames.
 - The detector cannot tell the patient from a visitor. Any person in view counts.
 - The occupancy feature is merged to `main` and pushed (27 November 2026, commit `7c362f0`). A 34-minute run with the real board and camera was done on 28 November 2026 (see the hardware table). Seated and partly covered people in a real room are not checked.
-- In serial mode without `--camera`, Automatic occupancy stays unknown. Limit alerts can start only while a manual "Occupied" setting applies (15 minutes).
+- In serial mode without `--camera`, Automatic occupancy stays "No camera configured". Limit alerts can start only while a manual "Occupied" setting applies.
 - Readings older than 30 days and events older than 90 days are deleted hourly. The event list shows the latest 50 events and pages to older ones.
 - The independent notification path is a local LED and buzzer on the ESP32, commanded by the host over USB. The LED lit as commanded on 20 November 2026. No buzzer is connected now. GPIO7 and the buzzer polarity are not checked on hardware.
 - When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. After 30 s without a valid command the board blinks the LED and keeps the buzzer in its last state. The blink was seen on the bench on 20 November 2026. The buzzer part is not checked.

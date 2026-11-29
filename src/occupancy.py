@@ -12,7 +12,8 @@ class CameraOccupancy:
         self.interval_s = timing["camera_interval_s"]
         self.confidence = timing["person_confidence"]
         self.rule = OccupancyRule(self.interval_s, timing["occupancy_confirm_s"],
-                                  timing["occupancy_confirm_fraction"], timing["occupancy_hold_s"])
+                                  timing["occupancy_confirm_fraction"], timing["occupancy_hold_s"],
+                                  timing["camera_fault_after_s"], timing["camera_clear_checks"])
         self.detector = detector
         self.last_check_at = None
         self.last_error = None
@@ -42,7 +43,7 @@ class CameraOccupancy:
         with self.lock:
             state = self.rule.state(now)
         if wall is not None:
-            for key in ("last_seen_at", "last_check_at"):
+            for key in ("last_seen_at", "last_check_at", "fault_since"):
                 if state[key] is not None:
                     state[key] = wall - (now - state[key])
         return state
