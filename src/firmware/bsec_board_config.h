@@ -25,6 +25,9 @@ constexpr bool ROOM_DUST_LED_ACTIVE_LOW = true;
 constexpr int ROOM_ALARM_LED_PIN = 10;
 // Onboard RGB LED (WS2812) of the ESP32-S3 board; the firmware only switches it off.
 constexpr int ROOM_ONBOARD_RGB_PIN = 48;
+// Tries for one BME680 I2C transfer (i2c_retry.h). Bench: the 1st and sometimes the 2nd
+// transfer after a bus start or soft reset fail; 4 tries give one spare.
+constexpr int ROOM_I2C_TRANSFER_TRIES = 4;
 constexpr bool ROOM_ALARM_LED_ACTIVE_HIGH = true;
 // Buzzer: HW-508 module on GPIO13 (user, 29 November 2026). The module needs a
 // PWM tone, not a steady level. The LEDC peripheral makes a square wave at

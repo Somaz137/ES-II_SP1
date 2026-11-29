@@ -8,6 +8,7 @@
 // and the BSEC callback, which runs inside roomSensor.run()). The dust task
 // never writes it. Output lines therefore never interleave. Keep it so.
 #include <Wire.h>
+#include "i2c_retry.h"
 #include <driver/i2c_master.h>
 #include "bsec_board_config.h"
 #include <bsec2.h>
@@ -232,11 +233,49 @@ void saveBsecState() {
 // Bsec2::begin may be called again on the same object: it reuses its BSEC
 // instance and calls bsec_init, which clears the algorithm state; the state
 // restore after setConfig puts it back.
+// The BME680 I2C read and write for Bosch's driver, with a retry per transfer
+// (i2c_retry.h). Unlike the library's own read, a short read is an error.
+RoomI2cTarget roomI2cTarget = {&Wire, BME68X_I2C_ADDR_LOW};
+
+int8_t roomI2cReadOnce(uint8_t reg, uint8_t *data, uint32_t length, RoomI2cTarget *target) {
+  target->wire->beginTransmission(target->address);
+  target->wire->write(reg);
+  if (target->wire->endTransmission() != 0) return BME68X_E_COM_FAIL;
+  if (target->wire->requestFrom(static_cast<uint16_t>(target->address), static_cast<size_t>(length), true) != length) {
+    return BME68X_E_COM_FAIL;
+  }
+  for (uint32_t i = 0; i < length; i++) data[i] = target->wire->read();
+  return BME68X_OK;
+}
+
+int8_t roomI2cWriteOnce(uint8_t reg, const uint8_t *data, uint32_t length, RoomI2cTarget *target) {
+  target->wire->beginTransmission(target->address);
+  target->wire->write(reg);
+  for (uint32_t i = 0; i < length; i++) target->wire->write(data[i]);
+  return target->wire->endTransmission() == 0 ? BME68X_OK : BME68X_E_COM_FAIL;
+}
+
+BME68X_INTF_RET_TYPE roomI2cRead(uint8_t reg, uint8_t *data, uint32_t length, void *intf) {
+  RoomI2cTarget *target = static_cast<RoomI2cTarget *>(intf);
+  return roomRetryTransfer(ROOM_I2C_TRANSFER_TRIES,
+                           [&]() { return roomI2cReadOnce(reg, data, length, target); });
+}
+
+BME68X_INTF_RET_TYPE roomI2cWrite(uint8_t reg, const uint8_t *data, uint32_t length, void *intf) {
+  RoomI2cTarget *target = static_cast<RoomI2cTarget *>(intf);
+  return roomRetryTransfer(ROOM_I2C_TRANSFER_TRIES,
+                           [&]() { return roomI2cWriteOnce(reg, data, length, target); });
+}
+
+bool beginRoomSensorAt(uint8_t address) {
+  roomI2cTarget.address = address;
+  return roomSensor.begin(BME68X_I2C_INTF, roomI2cRead, roomI2cWrite, bme68xDelayUs, &roomI2cTarget);
+}
+
 bool startRoomSensor() {
   roomConfigured = false;
   Wire.begin(ROOM_I2C_SDA_PIN, ROOM_I2C_SCL_PIN);
-  if (!roomSensor.begin(BME68X_I2C_ADDR_LOW, Wire) &&
-      !roomSensor.begin(BME68X_I2C_ADDR_HIGH, Wire)) {
+  if (!beginRoomSensorAt(BME68X_I2C_ADDR_LOW) && !beginRoomSensorAt(BME68X_I2C_ADDR_HIGH)) {
     roomStartupError = "bsec_initialization_failed";
     reportRoomError(roomStartupError);
     return false;

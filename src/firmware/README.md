@@ -271,6 +271,8 @@ Four days describes baseline history, not a required warm-up wait.
 ## Source organization
 
 - room_environment_safety_control_bme680.ino handles BSEC setup (`startRoomSensor`), the I2C bus restart (`restartRoomBus`), callbacks, errors, the alarm outputs and the BSEC state request, restore and save.
+- i2c_retry.h holds the retry rule for one BME680 I2C transfer (`ROOM_I2C_TRANSFER_TRIES`, 4). The sketch gives Bosch's driver its own read and write, which retry a failed transfer and treat a short read as an error. Tested by tests/test_i2c_retry.cpp.
+- Bench, 29 November 2026: on this breadboard the BME680 misses the first 1 or 2 transfers after each bus start and each soft reset. A register written to the chip reads back as 0 after 0.5 s with no transfers, and a forced measurement never completes. So the chip resets itself when the bus is idle. This points to a supply fault (VCC, GND, or CS/SDO wiring) on this breadboard. The retry lets BSEC start, but no firmware change can make readings work while the chip resets. Check the wiring at the module pins.
 - bus_recovery.h holds the restart line with `sda_low` and the bus reset result. The rule for when to restart is in `src/board_commands.py`. Pure C++11, no Arduino dependency.
 - bsec_board_config.h contains the chip check, all board pins, the buzzer polarity, serial speed, supply selection, reporting intervals, the alarm read bound, the BSEC state save period (6 hours) and the restore wait (10 s).
 - bsec_serial_format.h converts scalar values and status fields to JSON.

@@ -98,7 +98,7 @@ The tests need no hardware. Expect a line like `1187 passed` (the number grows w
 The five firmware host tests need `g++`:
 
 ```text
-for t in bsec_serial_format alarm_command sharp_dust_limits host_command bus_recovery; do g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t || break; done
+for t in bsec_serial_format alarm_command sharp_dust_limits host_command bus_recovery i2c_retry; do g++ -std=c++11 -Wall -Wextra -pedantic -Isrc/firmware src/firmware/tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t || break; done
 ```
 
 ## Configuration
