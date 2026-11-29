@@ -12,6 +12,94 @@ from monitoring_state import (
 )
 
 
+class MonitorCycle:
+    """One transport, stepped from outside: publish at start, then one guarded cycle for each step().
+
+    run_monitor drives one of these with a sleep loop. The room monitor drives one for each room, so
+    an error in one room is recorded for that room and the other rooms go on.
+    """
+
+    def __init__(self, transport, alert_settings, runtime_settings, publish, *, clock=time.monotonic,
+                 apply_controls=lambda state, now: state, dust_floor_mv=100.0, record_event=None):
+        self.transport, self.publish, self.clock = transport, publish, clock
+        self.apply_controls, self.record_event = apply_controls, record_event
+        self.report_s = runtime_settings.get("monitor_error_report_s", RUNTIME_DEFAULTS["monitor_error_report_s"])
+        self.interval = runtime_settings["fault_check_interval_s"]
+        self.failing = {"count": 0, "first": None, "last_report": None}
+        self.started = clock()
+        self.state = create_monitoring_state(
+            self.started, alert_settings["communication_timeout_s"],
+            alert_settings["sensor_error_timeout_s"], dust_floor_mv,
+            alert_settings.get("sensor_clear_readings", 3),
+        )
+        self.next_check = self.started + self.interval
+        self.published_first = False
+
+    def say(self, kind, message):
+        try:
+            if self.record_event is None:
+                raise LookupError("no event store")
+            self.record_event(kind, message)
+        except Exception as error:  # the event store fails: the line goes to the terminal (journal)
+            print(f"{kind}: {message} (event not stored: {error!r})", file=sys.stderr, flush=True)
+
+    def failed(self, error, now):
+        failing = self.failing
+        failing["count"] += 1
+        text = f"{type(error).__name__}: {error}"
+        if failing["first"] is None:
+            failing["first"] = failing["last_report"] = now
+            self.say("monitor_error", f"The monitor had an error and keeps running. {text}")
+        elif now - failing["last_report"] >= self.report_s:
+            failing["last_report"] = now
+            self.say("monitor_error", f"The monitor is still failing ({failing['count']}). {text}")
+
+    def recovered(self):
+        if self.failing["first"] is not None:
+            self.say("monitor_error_end", f"The monitor recovered after {self.failing['count']} failed cycles.")
+            self.failing.update(count=0, first=None, last_report=None)
+
+    def start(self):
+        """The first publish. An error here goes to the caller."""
+        self.publish(self.state, self.started, self.transport)
+        self.published_first = True
+
+    def cycle(self, state, next_check):
+        """One pass. Returns the new state and next check time; changes nothing on an error."""
+        previous = state
+        transport, clock = self.transport, self.clock
+        old_transport = (transport.connected, transport.last_error)
+        for line in transport.poll(clock()):
+            state = process_serial_line(state, line, clock())
+        now = clock()
+        periodic = now >= next_check
+        if periodic:
+            state = evaluate_monitoring_faults(state, now)
+            state = self.apply_controls(state, now)
+            # Skip missed ticks instead of replaying old timestamps.
+            next_check += (int((now - next_check) // self.interval) + 1) * self.interval
+        if periodic or state != previous or old_transport != (transport.connected, transport.last_error):
+            self.publish(state, now, transport)
+        return state, next_check
+
+    def step(self):
+        """Run one cycle and never raise. Returns True after a good cycle."""
+        previous = self.state
+        try:
+            if not self.published_first:
+                self.start()
+            self.state, self.next_check = self.cycle(self.state, self.next_check)
+        except Exception as error:
+            self.state = previous  # keep the last good state
+            self.failed(error, self.clock())
+            return False
+        self.recovered()
+        return True
+
+    def close(self):
+        self.transport.close()
+
+
 def run_monitor(
     transport, alert_settings, runtime_settings, publish,
     *, clock=time.monotonic, sleep=time.sleep, should_stop=lambda: False,
@@ -27,72 +115,16 @@ def run_monitor(
     An error inside one cycle is recorded with record_event(kind, message) and the loop goes on
     with the last good state. systemd gets READY once and WATCHDOG after each good cycle.
     """
-    report_s = runtime_settings.get("monitor_error_report_s", RUNTIME_DEFAULTS["monitor_error_report_s"])
-    failing = {"count": 0, "first": None, "last_report": None}
-
-    def say(kind, message, now):
-        try:
-            if record_event is None:
-                raise LookupError("no event store")
-            record_event(kind, message)
-        except Exception as error:  # the event store fails: the line goes to the terminal (journal)
-            print(f"{kind}: {message} (event not stored: {error!r})", file=sys.stderr, flush=True)
-
-    def failed(error, now):
-        failing["count"] += 1
-        text = f"{type(error).__name__}: {error}"
-        if failing["first"] is None:
-            failing["first"] = failing["last_report"] = now
-            say("monitor_error", f"The monitor had an error and keeps running. {text}", now)
-        elif now - failing["last_report"] >= report_s:
-            failing["last_report"] = now
-            say("monitor_error", f"The monitor is still failing ({failing['count']}). {text}", now)
-
-    def recovered(now):
-        if failing["first"] is not None:
-            say("monitor_error_end", f"The monitor recovered after {failing['count']} failed cycles.", now)
-            failing.update(count=0, first=None, last_report=None)
-
-    started = clock()
-    state = create_monitoring_state(
-        started, alert_settings["communication_timeout_s"],
-        alert_settings["sensor_error_timeout_s"], dust_floor_mv,
-        alert_settings.get("sensor_clear_readings", 3),
-    )
-    interval = runtime_settings["fault_check_interval_s"]
-    next_check = started + interval
-
-    def cycle(state, next_check):
-        """One pass. Returns the new state and next check time; changes nothing on an error."""
-        previous = state
-        old_transport = (transport.connected, transport.last_error)
-        for line in transport.poll(clock()):
-            state = process_serial_line(state, line, clock())
-        now = clock()
-        periodic = now >= next_check
-        if periodic:
-            state = evaluate_monitoring_faults(state, now)
-            state = apply_controls(state, now)
-            # Skip missed ticks instead of replaying old timestamps.
-            next_check += (int((now - next_check) // interval) + 1) * interval
-        if periodic or state != previous or old_transport != (transport.connected, transport.last_error):
-            publish(state, now, transport)
-        return state, next_check
-
+    monitor = MonitorCycle(transport, alert_settings, runtime_settings, publish, clock=clock,
+                           apply_controls=apply_controls, dust_floor_mv=dust_floor_mv,
+                           record_event=record_event)
     try:
-        publish(state, started, transport)
+        monitor.start()
         notify("READY=1")
         while not should_stop():
-            previous = state
-            try:
-                state, next_check = cycle(state, next_check)
-            except Exception as error:
-                state = previous  # keep the last good state
-                failed(error, clock())
-            else:
-                recovered(clock())
+            if monitor.step():
                 notify("WATCHDOG=1")
             sleep(runtime_settings["serial_poll_interval_s"])
-        return state
+        return monitor.state
     finally:
-        transport.close()
+        monitor.close()

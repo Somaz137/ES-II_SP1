@@ -1,5 +1,5 @@
 [Unit]
-Description=Room monitor (board, camera, alerts, database)
+Description=Room monitor (all rooms: boards, cameras, alerts, databases)
 After=network.target
 # Stop after 3 failed starts in 5 minutes. The status then stays old and the page shows the alarm.
 StartLimitIntervalSec=300
@@ -15,8 +15,9 @@ RestartSec=5
 # The one path to edit: the project folder. The Python is the project's own env/.
 User=bridge
 WorkingDirectory=/home/bridge/ES-II_SP1/ES-II_SP1
-# Replace REPLACE_WITH_BOARD_ID with the name in /dev/serial/by-id/ (see the README).
-ExecStart=/usr/bin/env env/bin/python src/monitor.py --port /dev/serial/by-id/REPLACE_WITH_BOARD_ID --camera 0
+# No board or camera here: the monitor reads them from the room registry (README, "Rooms").
+# Add the rooms first: python src/monitor.py --add-room NAME --board /dev/serial/by-id/... [--camera ...]
+ExecStart=/usr/bin/env env/bin/python src/monitor.py
 
 [Install]
 WantedBy=multi-user.target

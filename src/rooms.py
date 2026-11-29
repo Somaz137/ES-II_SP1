@@ -172,3 +172,26 @@ def open_registry(*, demo=False, path=None, max_rooms=None, new_room_hold_s=None
         return registry
     return RoomRegistry(path or DEFAULT_REGISTRY, max_rooms=max_rooms, new_room_hold_s=new_room_hold_s,
                         legacy_db=DEFAULT_DB)
+
+
+class FixedRegistry:
+    """One room on a given data file, for `--db`, `--port` and the tests. It has the registry's read calls."""
+
+    def __init__(self, room, path):
+        self.room, self.path = room, Path(path)
+        self.max_rooms = 1
+        self._store = None
+
+    def list(self):
+        return [self.room]
+
+    def get(self, room_id):
+        return self.room if room_id == self.room.id else None
+
+    def in_use(self):
+        return {}
+
+    def store(self, room_id):
+        if self._store is None:
+            self._store = RoomStore(self.path)
+        return self._store

@@ -8,7 +8,7 @@ The laptop runs the monitor, a local Flask dashboard and a SQLite store. A webca
 The monitor commands a local alarm on the board: an LED and a buzzer.
 This is a course project. It is not a medical device. The project supplies no patient limits.
 
-The prototype covers one room, one ESP32-S3 board, one BME680, one Sharp dust sensor and one camera. The laptop does the main logic. The board reads the sensors, drives the local alarm and sends records.
+The prototype covers up to 3 rooms (`max_rooms` in `src/config/system.yaml`), each with one ESP32-S3 board, one BME680, one Sharp dust sensor and one camera. The laptop does the main logic. The board reads the sensors, drives the local alarm and sends records.
 The name does not mean automatic control of fans, heaters or other equipment. The project defines no such control.
 The target edge device is the NVIDIA Jetson Orin Nano. It is the central computer. One ESP32-S3 board stays in each room.
 The team has no Jetson. The coursework runs on an Ubuntu 22.04 laptop with Python 3.10.12, the same OS as JetPack 6 on the Jetson. The laptop runs the same Linux software in its place.
@@ -58,12 +58,12 @@ bsec_state_store.py   keeps the Bosch calibration state in a file, sends it back
 online_tunnel.py      optional Cloudflare quick tunnel to a view-only copy of the dashboard
 ```
 
-The monitor (`monitor.py`) and the dashboard (`dashboard.py`) are two programs. The dashboard can stop while monitoring continues. They share two files next to the database:
+The monitor (`monitor.py`) and the dashboard (`dashboard.py`) are two programs. The dashboard can stop while monitoring continues. Each room has its own data files in `src/`, named by room number. They are shared between the two programs:
 
-- the SQLite file (default `room.sqlite3`, in `src/`)
-- the patient profile `<database name>.profile.yaml` (for example `room.profile.yaml`). The dashboard writes it. The monitor reads it (`room_store.py`). The file lists `temp_c` and `humidity_pct`. Each is `[low, high]` or the word `no_limit`. A missing entry, `null` or a `pressure_hpa` entry is refused, and the monitor stops at start with a message that names the key.
+- the SQLite file `room-<id>.sqlite3` (for room 1, `room-1.sqlite3`)
+- the patient profile `room-<id>.profile.yaml` (for example `room-1.profile.yaml`). The dashboard writes it. The monitor reads it (`room_store.py`). The file lists `temp_c` and `humidity_pct`. Each is `[low, high]` or the word `no_limit`. A missing entry, `null` or a `pressure_hpa` entry is refused, and the monitor stops at start with a message that names the key.
 
-The monitor also keeps the Bosch calibration state in `<database name>.bsec_state.json` (`bsec_state_store.py`). The dashboard does not open that file. It gets the state facts from the monitor status.
+The monitor also keeps the Bosch calibration state in `room-<id>.bsec_state.json` (`bsec_state_store.py`). The dashboard does not open that file. It gets the state facts from the monitor status.
 
 ## Repository map
 
@@ -71,7 +71,9 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 
 | Path | What it does | Open it when |
 |---|---|---|
-| `src/monitor.py` | Starts the monitor with `--port` or `--demo`. Connects storage, rules, camera, alarm, BSEC state and dashboard requests. | You run or change the monitor. |
+| `src/monitor.py` | Starts the monitor for all rooms in the room registry (or `--demo`). Adds and lists rooms (`--add-room`, `--list-rooms`). | You run or change the monitor. |
+| `src/room_runner.py` | One runner for each room (board, session, camera, alarm, BSEC state, dashboard requests) and the supervisor that starts and stops runners from the registry. | You change what one room does. |
+| `src/rooms.py` | The room registry (`src/rooms.sqlite3`): rooms, their board and camera, and one data file for each room. | You add or remove rooms. |
 | `src/dashboard.py` | Flask dashboard on 127.0.0.1:5000: five pages, `/api/room`, limit form, acknowledge and silence requests, `--online`. | You change the pages or the API. |
 | `src/serial_transport.py` | Opens the port, collects complete lines, retries after errors, sends lines with a short write limit. | The serial link fails. |
 | `src/serial_parser.py` | Classifies one line: valid reading, sensor error, incomplete reading, alarm reply, BSEC state lines, ignored. | You add a firmware message. |
@@ -278,6 +280,28 @@ python -m pytest
 
 Use the project environment (`env/bin/python`). Run the monitor and the dashboard in separate terminals.
 
+### Rooms
+
+One monitor runs all rooms (`max_rooms: 3` in `src/config/system.yaml`). Each room has its own board, its own camera and its own data. The rooms are in the registry `src/rooms.sqlite3`. The monitor reads the registry every 5 s. A new room starts, and a removed room stops, with no restart. An error in one room (a board unplugged, a camera unplugged, a locked database) does not stop the other rooms. The monitor records it as a `monitor_error` event of that room.
+
+A room has a name, a board and a camera:
+
+- The board is a fixed name from `ls /dev/serial/by-id/` (`/dev/ttyACM0` can change after a restart), or `simulated`.
+- The camera is a fixed name from `ls /dev/v4l/by-id/` (or `/dev/v4l/by-path/` if two cameras of one model have the same number). Use the name that ends in `video-index0`. Or no camera: the room then uses simulated occupancy.
+- A board or camera that a room uses cannot be given to a second room.
+- A new room has no limits. Its limits are set on its Patient limits page.
+
+Add and list rooms (the Rooms page for this comes later):
+
+```text
+python src/monitor.py --add-room "Room 1" --board /dev/serial/by-id/usb-Espressif_ESP32-S3-... --camera /dev/v4l/by-id/usb-Generic_Integrated_Camera_0001-video-index0
+python src/monitor.py --add-room "Room 2" --board simulated
+python src/monitor.py --add-room "Room 3" --board simulated
+python src/monitor.py --list-rooms
+```
+
+For the course set-up, room 1 is real. Rooms 2 and 3 are simulated until more boards exist. Every page of a simulated room shows "SIMULATED". The first room that is added (room 1) takes a copy of the old single-room data (`room.sqlite3`, `room.profile.yaml`, `room.bsec_state.json`). The old files stay where they are.
+
 Demo, no hardware:
 
 ```text
@@ -285,20 +309,21 @@ python src/monitor.py --demo
 python src/dashboard.py --demo
 ```
 
-Open http://127.0.0.1:5000. The demo uses its own database (`room-demo.sqlite3`). It simulates an occupied room, BME680 readings and dust voltage every 3 s. On a fresh demo database the temperature crosses the example limit at 18 s, raises an alert at about 27 s, and returns to range at about 60 s. The demo also uses demonstration system limits (air quality 150 for 30 s, dust 100 µg/m³ for 30 s). These are not recommendations.
+Open http://127.0.0.1:5000. The demo uses its own registry (`rooms-demo.sqlite3`) with three simulated rooms and their own data files (`room-demo-<id>.sqlite3`). Each simulates an occupied room, BME680 readings and dust voltage every 3 s. On a fresh demo database the temperature crosses the example limit at 18 s, raises an alert at about 27 s, and returns to range at about 60 s. The demo also uses demonstration system limits (dust 100 µg/m³ for 30 s). These are not recommendations.
 
 With the board:
 
 ```text
-python src/monitor.py --port /dev/ttyACM0 [--camera 0] [--db FILE]
-python src/dashboard.py [--db FILE]
+python src/monitor.py
+python src/dashboard.py
 ```
 
-The monitor needs an explicit port (`--port`) or `--demo`. It keeps one state across connection failures and retries the same port every 5 s. A retry does not reset the 120 s communication timer. Opening a port can reset some ESP32 boards. On this board, opening the CH343 port does not reset it (checked 20 November 2026). Fault checks continue during silence, also when the port cannot open.
+The monitor takes the boards and cameras from the rooms. It keeps one state for each room across connection failures and retries the same port every 5 s. A retry does not reset the 120 s communication timer. Opening a port can reset some ESP32 boards. On this board, opening the CH343 port does not reset it (checked 20 November 2026). Fault checks continue during silence, also when the port cannot open.
 The serial reader is non-blocking and keeps partial lines. Overlong or invalid UTF-8 input does not reset communication. After a missed periodic check, the monitor uses the current monotonic time and does not replay old times. The OS, the port or the output can delay checks. This is not a real-time guarantee.
-The terminal shows JSON records with the last complete reading, its age and its receipt time. The calendar time is an estimate from the computer clock at start. It is not the time the board measured the room. An old reading keeps its original receipt time.
 
-Both programs must use the same `--db` file (default `room.sqlite3`, in `src/`). Without `--camera`, the page says "No camera configured", so limit alerts start only while a manual "Occupied" setting applies. Before the first camera run, download the person model with `python src/tools/get_person_model.py`.
+For one board with no registry (a development aid): `python src/monitor.py --port /dev/serial/by-id/... [--camera PATH_OR_NUMBER] [--db FILE]` runs one room on `--db` (default `room.sqlite3`) and prints one JSON record at each status. The record has the last complete reading, its age and its receipt time. The calendar time is an estimate from the computer clock at start. It is not the time the board measured the room. An old reading keeps its original receipt time. Start the dashboard with the same `--db`.
+
+A room without a camera says "No camera configured", so limit alerts start only while a manual "Occupied" setting applies (a simulated room counts as occupied). Before the first camera run, download the person model with `python src/tools/get_person_model.py`.
 
 **Run the host from a checkout that matches the firmware.** On 25 November 2026 a "Dust alert cleared" event at 01:42 was false. The monitor ran from a folder on branch `feature/occupancy`. That host code has no 100 mV floor, so it accepted 7 to 18 mV records as dust readings. On `feature/bsec-state` and later, a value below 100 mV is "no reading".
 
@@ -310,7 +335,7 @@ An error in one monitor cycle (for example a locked database) does not stop the 
 
 For a crash or a hang, the unit files in `src/deploy/systemd/` start the programs at boot and restart them (`Restart=on-failure`). The monitor tells systemd "alive" at each good cycle, and `WatchdogSec=30` restarts it if this stops. After 3 failed starts in 5 minutes (`StartLimitBurst=3`) systemd stops trying. The status then stays old, and after `not_watched_after_s` (60 s) every open page shows a red "not watched" cover. The files were checked with `systemd-analyze verify`; this repository never installs them by itself.
 
-The files use the user `bridge` and the folder `/home/bridge/ES-II_SP1/ES-II_SP1`. Change these two lines in each file if yours differ. In `room-monitor.service`, replace `REPLACE_WITH_BOARD_ID` with the name from `ls /dev/serial/by-id/`. Stop any monitor or dashboard you started by hand. Then you run these commands (they need `sudo`):
+The files use the user `bridge` and the folder `/home/bridge/ES-II_SP1/ES-II_SP1`. Change these two lines in each file if yours differ. `room-monitor.service` has no board or camera in it: the monitor takes them from the rooms (add the rooms first, see [Rooms](#rooms)). Stop any monitor or dashboard you started by hand. Then you run these commands (they need `sudo`):
 
 ```text
 sudo cp src/deploy/systemd/room-monitor.service src/deploy/systemd/room-dashboard.service src/deploy/systemd/room-online.service /etc/systemd/system/
@@ -544,7 +569,7 @@ Firmware configuration commands remain future work.
 - A patient fully under a blanket is not detected automatically. YOLOX missed a person under a blanket in every frame on 27 November 2026 (0/12 twice) and found 4/12 on 20 November. The user accepted this limitation on 27 November 2026 and chose no hardware change. The caregiver sets "Occupied" by hand. That setting starts the camera hold. A missed patient gives "No person seen", and limit alerts then pause. YOLOX found a seated person in 9/12 frames.
 - The detector cannot tell the patient from a visitor. Any person in view counts.
 - The occupancy feature is merged to `main` and pushed (27 November 2026, commit `7c362f0`). A 34-minute run with the real board and camera was done on 28 November 2026 (see the hardware table). Seated and partly covered people in a real room are not checked.
-- In serial mode without `--camera`, Automatic occupancy stays "No camera configured". Limit alerts can start only while a manual "Occupied" setting applies.
+- In a room without a camera, Automatic occupancy stays "No camera configured". Limit alerts can start only while a manual "Occupied" setting applies.
 - Readings older than 30 days and events older than 90 days are deleted hourly. The event list shows the latest 50 events and pages to older ones.
 - The independent notification path is a local LED and buzzer on the ESP32, commanded by the host over USB. The LED lit as commanded on 20 November 2026. No buzzer is connected now. GPIO7 and the buzzer polarity are not checked on hardware.
 - When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. After 30 s without a valid command the board blinks the LED and keeps the buzzer in its last state. The blink was seen on the bench on 20 November 2026. The buzzer part is not checked.

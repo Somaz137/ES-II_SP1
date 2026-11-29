@@ -8,6 +8,8 @@ from occupancy_rule import OccupancyRule
 
 class CameraOccupancy:
     def __init__(self, index, timing, detector=None):
+        # `index` is a fixed device path (/dev/v4l/by-id/...) or, for development, a camera number.
+        # OpenCV's VideoCapture opens both.
         self.index = index
         self.interval_s = timing["camera_interval_s"]
         self.confidence = timing["person_confidence"]
