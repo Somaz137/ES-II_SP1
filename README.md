@@ -174,7 +174,7 @@ Run the monitor and dashboard in two separate terminals from the project root fo
 
 7. **Set the patient limits for each room.** The system ships with no default patient limits in live mode, so no limit alert can start until you set them.
 
-   - Open the room (click its card on the **All rooms** page), then open its **Patient limits** page (http://127.0.0.1:5000/room/&lt;id&gt;/limits).
+   - Open the room (click its card on the **All rooms** page), then open its **Patient limits** page (http://127.0.0.1:5000/room/<ENTER_ROOM-ID>/limits).
    - Enter the **Lower limit** and the **Upper limit** for temperature and humidity. Use **Remove limit** for a measurement that needs no limit.
    - Enter the **Sustained time**: how long a value must stay outside a limit before the alert starts.
    - Click **Save limits**. The **In force now** box on the same page shows the limits that the monitor uses.
