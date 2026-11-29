@@ -41,33 +41,43 @@ The wiring and the pin table are in the [system reference](report/reference_file
 - **Dependencies:** Pinned in `requirements.txt` (`numpy`, `opencv-python`, `pyserial`, `Flask`, `PyYAML`, `pytest`).
 - **Browser:** Chrome or Firefox for viewing the dashboard.
 
-Run each step one at a time in your terminal:
+Run each step one at a time in your Ubuntu terminal:
 
-1. **Get the project and enter the folder** (use `unzip Group08_<CaseStudyName>.zip && cd Group08_<CaseStudyName>` if running from the submitted zip):
+1. **Unzip the submission package and enter the folder** (or `git clone https://github.com/Somaz137/ES-II_SP1.git && cd ES-II_SP1` if using Git):
 
    ```bash
-   git clone [https://github.com/Somaz137/ES-II_SP1.git](https://github.com/Somaz137/ES-II_SP1.git) && cd ES-II_SP1
+   unzip Group08_RoomEnvironmentSafetyControl.zip && cd Group08_RoomEnvironmentSafetyControl
    ```
 
-2. **Create an isolated virtual environment:**
+2. **Ensure Python virtual environment support is installed** (needed on fresh Ubuntu installations):
+
+   ```bash
+   sudo apt update && sudo apt install -y python3-venv
+   ```
+
+3. **Create an isolated virtual environment inside the project folder:**
 
    ```bash
    python3 -m venv env
    ```
 
-3. **Install the required Python packages:**
+   *Expected result:* A new `env/` folder appears with no error messages.
+
+4. **Install all pinned Python packages:**
 
    ```bash
    env/bin/python -m pip install -r requirements.txt
    ```
 
-4. **Verify the environment setup** (prints OS, Python, and package versions; no hardware needed):
+   *Expected result:* Packages install cleanly (`Successfully installed ...`).
+
+5. **Verify the environment setup** (prints OS, Python, and package versions; no hardware needed):
 
    ```bash
    env/bin/python src/tools/check_setup.py
    ```
 
-5. *(Optional — only needed when using a real USB/laptop webcam, not needed for `--demo`)* **Download the person-detection model:**
+6. *(Optional — only needed when using a real USB/laptop webcam, not needed for `--demo`)* **Download the person-detection model:**
 
    ```bash
    env/bin/python src/tools/get_person_model.py
