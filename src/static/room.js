@@ -12,7 +12,8 @@ const SHORT = {temp_c: "Temperature", humidity_pct: "Humidity", pressure_hpa: "P
 const UNIT = {temp_c: "°C", humidity_pct: "%", pressure_hpa: "hPa", air_quality: "", dust_ugm3: "µg/m³"};
 const DIGITS = {temp_c: 1, humidity_pct: 0, pressure_hpa: 0, air_quality: 0, dust_ugm3: 0};
 const WINDOWS = {"24h": {span: 86400, bucket: 60, words: "last 24 hours", note: "Minute averages"},
-  "7d": {span: 7 * 86400, bucket: 600, words: "last 7 days", note: "10-minute averages"}};
+  "7d": {span: 7 * 86400, bucket: 600, words: "last 7 days", note: "10-minute averages"},
+  "30d": {span: 30 * 86400, bucket: 3600, words: "last 30 days", note: "Hourly averages"}};
 
 // ---------- wording helpers ----------
 const fmt = (value, key) => value == null ? "—" : Number(value).toFixed(DIGITS[key] ?? 1);
@@ -407,8 +408,9 @@ function renderRecent(v) {
 }
 
 // ---------- trends ----------
-// The window can be linked to as /trends?window=7d.
-let trendWindow = new URLSearchParams(location.search).get("window") === "7d" ? "7d" : "24h";
+// The window can be linked to as /trends?window=7d or /trends?window=30d.
+const requestedWindow = new URLSearchParams(location.search).get("window");
+let trendWindow = requestedWindow in WINDOWS ? requestedWindow : "24h";
 function renderTrends(v) {
   const w = WINDOWS[trendWindow];
   const start = v.now - w.span;
@@ -794,7 +796,7 @@ function wire() {
       if (trendWindow === button.dataset.window) return;
       trendWindow = button.dataset.window;
       pressGroup(buttons, button);
-      history.replaceState(null, "", trendWindow === "7d" ? "?window=7d" : location.pathname);
+      history.replaceState(null, "", trendWindow === "24h" ? location.pathname : "?window=" + trendWindow);
       refresh();
     });
   }

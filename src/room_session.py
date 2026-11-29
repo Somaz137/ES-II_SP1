@@ -422,9 +422,13 @@ class RoomSession:
         self.prune(now, wall)
 
     def prune(self, now, wall):
-        """Delete old readings at start-up, then hourly, in bounded batches."""
+        """Delete old readings and events at start-up, then hourly, in bounded batches."""
         if self.next_prune is not None and now < self.next_prune:
             return
         cutoff = wall - self.timing["readings_retention_days"] * 86400
         deleted = self.store.prune_readings(cutoff, self.prune_batch)
-        self.next_prune = now if deleted >= self.prune_batch else now + PRUNE_INTERVAL_S
+        event_cutoff = wall - self.timing["events_retention_days"] * 86400
+        deleted_events = self.store.prune_events(event_cutoff, self.prune_batch)
+        # A full batch of either kind runs again on the next update.
+        full = deleted >= self.prune_batch or deleted_events >= self.prune_batch
+        self.next_prune = now if full else now + PRUNE_INTERVAL_S

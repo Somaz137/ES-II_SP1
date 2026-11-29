@@ -315,7 +315,7 @@ def test_events_page_by_id(tmp_path):
 def test_session_prunes_old_readings_hourly_and_keeps_events(tmp_path):
     day = 86400
     room = Room(tmp_path)
-    old = 100000 - 7 * day - 20
+    old = 100000 - 30 * day - 20
     room.store.publish({}, [("temp_c", old, 1), ("temp_c", old + 2, 1)], [("fault", "Old.")], old)
     room.step(0, 24)
     assert room.store.history("temp_c", old + 60) == []
@@ -330,7 +330,7 @@ def test_session_prunes_old_readings_hourly_and_keeps_events(tmp_path):
 def test_full_prune_batch_continues_on_next_update(tmp_path):
     room = Room(tmp_path)
     room.session.prune_batch = 2
-    old = 100000 - 7 * 86400 - 10
+    old = 100000 - 30 * 86400 - 10
     room.store.publish({}, [("temp_c", old + n, 1) for n in range(5)], [], old)
 
     def old_rows():
@@ -350,6 +350,26 @@ def test_prune_readings_deletes_only_older_rows(tmp_path):
     store.publish({}, [("temp_c", 10, 1), ("temp_c", 20, 2), ("dust_mv", 15, 3)], [], 20)
     assert store.prune_readings(20) == 2
     assert store.history("temp_c", 30) == [{"at": 0, "avg": 2, "min": 2, "max": 2}]
+
+
+def test_prune_events_deletes_only_older_rows(tmp_path):
+    store = RoomStore(tmp_path / "room.sqlite3")
+    store.publish({}, [], [("fault", "Old.")], 10)
+    store.publish({}, [], [("fault", "New.")], 30)
+    store.add_event("online_access", "Old access.", now=5)
+    assert store.prune_events(20) == 2
+    assert [event["message"] for event in store.events()] == ["New."]
+    store.publish({}, [], [("fault", f"Row {n}.") for n in range(5)], 1)
+    assert store.prune_events(20, limit=2) == 2
+
+
+def test_session_prune_removes_old_events(tmp_path):
+    room = Room(tmp_path)
+    old = 100000 - 90 * 86400 - 20
+    room.store.publish({}, [], [("fault", "Old.")], old)
+    room.store.publish({}, [], [("fault", "Recent.")], 100000 - 89 * 86400)
+    room.step(0, 24)
+    assert [event["message"] for event in room.store.events()] == ["Recent."]
 
 
 def test_missing_profile_file_validates_legacy_profile(tmp_path):

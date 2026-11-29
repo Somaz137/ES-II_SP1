@@ -32,7 +32,7 @@ monitoring_loop.py    poll the port, run the fault check every 5 s
 monitoring_state.py   apply each line to readings, communication and sensor timers
 room_session.py       patient and system limits, occupancy gate, events, alarm level
           v
-room_store.py         SQLite: status, readings (kept 7 days), events (kept)
+room_store.py         SQLite: status, readings (kept 30 days), events (kept 90 days)
 status_output.py      the status record the monitor publishes
           v
 dashboard.py          Flask pages on 127.0.0.1:5000 and GET /api/room
@@ -84,7 +84,7 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/online_tunnel.py` | Starts and watches `cloudflared`. | You change online access. |
 | `src/settings.py` | Loads and checks the three YAML files. Holds the defaults and the demo values. | You add a setting. |
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
-| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, retention 7 days, alarm confirmation 2 s, online access options. | You tune host timing. |
+| `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule and override keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
 | `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s). | You change the fault timeouts. |
 | `src/config/system.yaml` | Air-quality and dust limits (off as shipped), word bands, dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
 | `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
@@ -143,7 +143,8 @@ Freshness rules (from `src/config/runtime.yaml`, `src/config/alerts.yaml` and th
 | Dashboard refresh (`dashboard_refresh_s`) | 5 s | The page reloads its data every 5 s. |
 | Monitor overdue (`status_stale_after_s`) | 9 s | A monitor status older than 9 s shows as "Monitor overdue". |
 | Alarm confirmation (`alarm_confirm_timeout_s`) | 2 s | With no board reply in 2 s the alarm shows as unreachable. |
-| Reading retention (`readings_retention_days`) | 7 days | The monitor deletes older readings every hour. Events are kept. |
+| Reading retention (`readings_retention_days`) | 30 days | The monitor deletes older readings every hour. The value must be 1 to 30. |
+| Event retention (`events_retention_days`) | 90 days | The monitor deletes older events every hour. The value must be 1 to 90. The dashboard never deletes. |
 
 The laptop settings do not change the board's acquisition timing. A future option is to read an acquisition interval from the laptop YAML and send it to the board at start-up. No command format or firmware part is chosen for it. Do not add a YAML field that seems to set the board's sampling without that path, because changing the host poll delay does not change the sensor's sampling.
 A fault check detects a timeout up to about 5 s after the duration ends. Processing delays add more. Camera checks and dashboard refreshes have their own intervals. Unknown occupancy or an unconfirmed entry can delay a limit alert. Entry needs at least about 110 s of sightings at the defaults.
@@ -402,7 +403,7 @@ python src/dashboard.py --online
 
 ## Dashboard
 
-The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 5 s. It shows the last monitor update, readings, occupancy, 24-hour trends, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are one-minute averages with minimum and maximum. Gas resistance and dust voltage are charted as system details and have no limit. Air quality and the dust estimate are shown with a word and an "estimate" label, and charted while current. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
+The dashboard has five pages: Overview, Trends, Events, Patient limits and System. It refreshes every 5 s. It shows the last monitor update, readings, occupancy, trends for 24 hours, 7 days and 30 days, caregiver alerts with limit, value and duration, pending breaches, the latest 50 events (with paging), a patient limits form, the communication acknowledgment control and the local alarm state with a "Silence alarm" button. Trend points are averages with minimum and maximum (1 minute, 10 minutes or 1 hour). Gas resistance and dust voltage are charted as system details and have no limit. Air quality and the dust estimate are shown with a word and an "estimate" label, and charted while current. `GET /api/room` returns all of this in one response. The dashboard accepts requests only for `localhost` and `127.0.0.1` and rejects cross-site form posts. Patient limits are saved beside the database in a `.profile.yaml` file. Valid changes take effect at the next monitor update. If the file is invalid, the monitor keeps its last valid profile and shows a profile error. The dashboard is checked with the simulator and screenshots, and on 20 November 2026 with the board (pages and `/api/room` HTTP 200).
 
 ## Sharp dust sensor
 
@@ -486,7 +487,7 @@ Unknown occupancy, a stale reading, or a gap of more than ten seconds between re
 A changed profile restarts all timers. An invalid profile file keeps the last valid profile and shows a profile fault.
 Communication, BME680, dust and profile fault alerts do not depend on occupancy.
 
-Technical settings load once at monitor start. Patient profiles apply while the monitor runs. The settings loader checks these rules: `status_stale_after_s` must exceed `fault_check_interval_s` plus the poll interval, `dashboard_refresh_s` must not exceed `status_stale_after_s`, `alarm_confirm_timeout_s` must exceed the poll interval, and `readings_retention_days` must be at least 1. The two board constants `ROOM_BSEC_STATE_SAVE_MS` (6 h) and `ROOM_BSEC_STATE_WAIT_MS` (10 s) are fixed in the firmware.
+Technical settings load once at monitor start. Patient profiles apply while the monitor runs. The settings loader checks these rules: `status_stale_after_s` must exceed `fault_check_interval_s` plus the poll interval, `dashboard_refresh_s` must not exceed `status_stale_after_s`, `alarm_confirm_timeout_s` must exceed the poll interval, `readings_retention_days` must be 1 to 30, and `events_retention_days` must be 1 to 90. The two board constants `ROOM_BSEC_STATE_SAVE_MS` (6 h) and `ROOM_BSEC_STATE_WAIT_MS` (10 s) are fixed in the firmware.
 
 The timing values are optional keys in `src/config/runtime.yaml`. An older three-key file still loads with the defaults. Demo mode uses the same defaults. The dashboard reads the effective values from the monitor status.
 Laptop YAML does not control ESP32 acquisition timing.
@@ -503,7 +504,7 @@ Firmware configuration commands remain future work.
 - The detector cannot tell the patient from a visitor. Any person in view counts.
 - The occupancy feature is merged to `main` and pushed (27 November 2026, commit `7c362f0`). A 34-minute run with the real board and camera was done on 28 November 2026 (see the hardware table). Seated and partly covered people in a real room are not checked.
 - In serial mode without `--camera`, Automatic occupancy stays unknown. Limit alerts can start only while a manual "Occupied" setting applies (15 minutes).
-- Readings older than 7 days are deleted hourly. Events are never deleted. The event list shows the latest 50 events and pages to older ones.
+- Readings older than 30 days and events older than 90 days are deleted hourly. The event list shows the latest 50 events and pages to older ones.
 - The independent notification path is a local LED and buzzer on the ESP32, commanded by the host over USB. The LED lit as commanded on 20 November 2026. No buzzer is connected now. GPIO7 and the buzzer polarity are not checked on hardware.
 - When the USB link is down the host cannot command the LED or buzzer. The dashboard then shows the alarm as unreachable. After 30 s without a valid command the board blinks the LED and keeps the buzzer in its last state. The blink was seen on the bench on 20 November 2026. The buzzer part is not checked.
 - With the direct dust LED wiring, GPIO4 is not yet an output during reset and boot, before `beginDust()` runs. The GPIO4 voltage and current are not measured.
@@ -519,7 +520,7 @@ Firmware configuration commands remain future work.
 - Notification: a local ESP32 buzzer and LED. The buzzer sounds for limit alerts only (patient limits and the air-quality and dust system limits). System faults light the LED and show on the dashboard without sound.
 - A dashboard "Silence alarm" button stops the buzzer for that alert. The LED stays on until the condition clears. The silence is logged. A new alert sounds again.
 - Buzzer part: a 3-pin buzzer module driven from one GPIO (GPIO7 on the ESP32-S3). Correction, 20 November 2026: no external alarm LED and no buzzer are connected. The alarm LED is the onboard RGB LED. GPIO7 drives nothing for now.
-- Raw readings are kept for 7 days. Event history is kept regardless. Implemented on 15 November.
+- Raw readings are kept for 30 days and events for 90 days (changed 29 November 2026; before, 7 days and no limit).
 - The dashboard is redesigned as five pages (Overview, Trends, Events, Patient limits, System).
 - Air quality is shown as Bosch's index and dust as an estimated concentration, both with words. Their limits are system setup. The profile has a short label. Implemented on 15 November. This replaces the earlier raw-signals-only rule.
 

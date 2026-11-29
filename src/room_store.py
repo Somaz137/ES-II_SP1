@@ -78,6 +78,7 @@ class RoomStore:
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, at REAL, kind TEXT, message TEXT);
                 CREATE INDEX IF NOT EXISTS readings_at ON readings(at);
+                CREATE INDEX IF NOT EXISTS events_at ON events(at);
             """)
 
     @contextmanager
@@ -186,6 +187,14 @@ class RoomStore:
                 "SELECT id, at, kind, message FROM events WHERE id < ? ORDER BY id DESC LIMIT ?",
                 (before if before is not None else 2 ** 63 - 1, limit)).fetchall()
         return [dict(zip(("id", "at", "kind", "message"), row)) for row in rows]
+
+    def prune_events(self, before, limit=5000):
+        """Delete at most `limit` events older than `before`; return the number deleted."""
+        with self.connection() as db:
+            return db.execute("""
+                DELETE FROM events WHERE id IN (
+                    SELECT id FROM events WHERE at < ? ORDER BY at LIMIT ?)
+            """, (before, limit)).rowcount
 
     def prune_readings(self, before, limit=5000):
         """Delete at most `limit` readings older than `before`; return the number deleted."""

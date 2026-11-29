@@ -24,8 +24,10 @@ camera_interval_s: 5
 # occupancy_override_s: 900
 # Person detector confidence (more than 0, less than 1).
 # person_confidence: 0.5
-# Raw reading retention in days (at least 1). Events are never pruned.
-readings_retention_days: 7
+# Raw reading retention in days (1 to 30).
+readings_retention_days: 30
+# Event retention in days (1 to 90). The monitor deletes older events; the dashboard never does.
+events_retention_days: 90
 # Wait for the board to confirm an alarm command before the alarm shows as unreachable.
 alarm_confirm_timeout_s: 2
 # Online access (dashboard.py --online). The online origin listens on 127.0.0.1 only;

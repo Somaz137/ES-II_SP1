@@ -26,8 +26,8 @@ from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, load_online_setting
 PAGES = [("index", "/", "Overview"), ("trends", "/trends", "Trends"), ("events", "/events", "Events"),
          ("limits", "/limits", "Patient limits"), ("system", "/system", "System")]
 PAGE_PATHS = {path for _, path, _ in PAGES}
-# Trend window name: (span in seconds, bucket size in seconds). Readings are kept 7 days.
-TREND_WINDOWS = {"24h": (86400, 60), "7d": (7 * 86400, 600)}
+# Trend window name: (span in seconds, bucket size in seconds). Readings are kept 30 days.
+TREND_WINDOWS = {"24h": (86400, 60), "7d": (7 * 86400, 600), "30d": (30 * 86400, 3600)}
 TUNNEL_OFF = {"state": "off", "url": None, "reason": None, "attempt": None, "attempts": None, "retry_in_s": None}
 TUNNEL_HELP = {
     "off": "The dashboard is served on this computer only. Start online access with dashboard.py --online.",

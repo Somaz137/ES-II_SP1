@@ -437,8 +437,17 @@ def test_seven_day_trend_window(app_store):
     assert len(week) == 3
     assert all(bucket["at"] % 600 == 0 for bucket in week)
     assert client.get("/api/room?window=24h").json["trends"]["temp_c"]["buckets"] == day
-    for query in ("window=30d", "window=", "window=7"):
+    for query in ("window=90d", "window=", "window=7"):
         assert client.get("/api/room?" + query).status_code == 400, query
+
+
+def test_trends_30d_uses_hour_buckets(app_store):
+    client, store = app_store
+    now = time.time()
+    store.publish({}, [("temp_c", now - age * 86400, 20.0) for age in (1, 12, 29)], [], now)
+    month = client.get("/api/room?window=30d").json["trends"]["temp_c"]["buckets"]
+    assert len(month) == 3
+    assert all(bucket["at"] % 3600 == 0 for bucket in month)
 
 
 def test_store_trends_default_matches_the_24_hour_window(tmp_path):

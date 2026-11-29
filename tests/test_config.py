@@ -127,3 +127,15 @@ def test_runtime_timers_fit_together():
     assert runtime["status_stale_after_s"] > (runtime["fault_check_interval_s"]
                                              + runtime["serial_poll_interval_s"])
     assert runtime["dashboard_refresh_s"] <= runtime["status_stale_after_s"]
+
+
+@pytest.mark.parametrize("key, bad, top", [
+    ("readings_retention_days", 0, 30), ("readings_retention_days", 31, 30),
+    ("events_retention_days", 0, 90), ("events_retention_days", 91, 90)])
+def test_retention_days_refused_outside_range(key, bad, top):
+    from settings import validate_runtime_settings
+
+    base = {"fault_check_interval_s": 5, "serial_retry_interval_s": 5, "serial_poll_interval_s": 0.05}
+    with pytest.raises(ValueError, match=rf"{key}.*1 to {top}"):
+        validate_runtime_settings({**base, key: bad})
+    validate_runtime_settings({**base, key: top})

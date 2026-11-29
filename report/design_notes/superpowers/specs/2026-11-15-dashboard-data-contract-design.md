@@ -80,19 +80,20 @@ New optional keys in `config/runtime.yaml`. Defaults are defined once, in `setti
 | `status_stale_after_s` | 15 | Status age shown as overdue. Also limits acknowledgment. |
 | `dashboard_refresh_s` | 10 | Page refresh interval. |
 | `camera_interval_s` | 60 | Camera check interval. Observations expire 5 seconds after it. |
-| `readings_retention_days` | 7 | Raw reading retention. |
+| `readings_retention_days` | 30 | Raw reading retention (1 to 30). |
+| `events_retention_days` | 90 | Event retention (1 to 90). |
 
 Values are finite positive numbers. Booleans and numeric strings are rejected. Rejected combinations:
 
 - `status_stale_after_s` not above `fault_check_interval_s` plus `serial_poll_interval_s`. An idle monitor publishes once per fault check, up to one poll interval late. A shorter limit marks a working monitor overdue between publishes.
 - `dashboard_refresh_s` above `status_stale_after_s`. The page would show a status as current for longer than the staleness limit.
-- `readings_retention_days` below 1. The 24-hour trend would lose data.
+- `readings_retention_days` below 1 or above 30, and `events_retention_days` below 1 or above 90.
 
 The monitor publishes the effective values as `status["timing"]`, with `fault_check_interval_s`. The dashboard reads them from the status. It has no settings copy.
 
 ## Retention
 
-`RoomSession` prunes readings older than `readings_retention_days` on its first update and then once per hour of monotonic time. Each prune deletes at most 5000 rows in its own transaction. A full batch schedules the next prune on the next update. An index on `readings(at)` keeps each prune and the trend query short. The dashboard never prunes. Events are never pruned.
+`RoomSession` prunes readings older than `readings_retention_days` and events older than `events_retention_days` on its first update and then once per hour of monotonic time. Each prune deletes at most 5000 rows in its own transaction. A full batch schedules the next prune on the next update. An index on `readings(at)` keeps each prune and the trend query short. The dashboard never prunes.
 
 ## Defects fixed
 

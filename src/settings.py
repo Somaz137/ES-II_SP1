@@ -56,7 +56,8 @@ RUNTIME_DEFAULTS = {
     "status_stale_after_s": 9,
     "dashboard_refresh_s": 5,
     "camera_interval_s": 5,
-    "readings_retention_days": 7,
+    "readings_retention_days": 30,
+    "events_retention_days": 90,
     "alarm_confirm_timeout_s": 2,
     "occupancy_confirm_s": 120,
     "occupancy_confirm_fraction": 0.75,
@@ -64,6 +65,10 @@ RUNTIME_DEFAULTS = {
     "occupancy_override_s": 900,
     "person_confidence": 0.5,
 }
+
+
+# Longest time each kind of row is kept (days); the dashboard offers a 30-day trend, no more.
+RETENTION_MAX_DAYS = {"readings_retention_days": 30, "events_retention_days": 90}
 
 
 def load_runtime_settings(path: str | Path) -> dict:
@@ -163,7 +168,7 @@ def validate_runtime_settings(data: object) -> None:
     for key in keys:
         _positive(key, data.get(key))
     for key in RUNTIME_DEFAULTS:
-        if key in data:
+        if key in data and key not in RETENTION_MAX_DAYS:
             _positive(key, data[key])
     if data["serial_poll_interval_s"] > min(
         data["fault_check_interval_s"], data["serial_retry_interval_s"]
@@ -180,8 +185,10 @@ def validate_runtime_settings(data: object) -> None:
     if merged["alarm_confirm_timeout_s"] <= data["serial_poll_interval_s"]:
         raise ValueError("alarm_confirm_timeout_s must exceed serial_poll_interval_s; "
                          "the board's reply is read at a later poll.")
-    if merged["readings_retention_days"] < 1:
-        raise ValueError("readings_retention_days must be at least 1 for the 24-hour trend.")
+    for key, top in RETENTION_MAX_DAYS.items():
+        value = merged[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= top:
+            raise ValueError(f"{key} must be a number from 1 to {top} days.")
     if merged["occupancy_confirm_s"] < merged["camera_interval_s"]:
         raise ValueError("occupancy_confirm_s must not be shorter than camera_interval_s.")
     if not 0 < merged["occupancy_confirm_fraction"] <= 1:
