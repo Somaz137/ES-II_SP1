@@ -44,7 +44,7 @@ The user decided these pins. They are not checked against the physical board. On
 
 Connect all grounds together. Use the breakout documentation to identify the BME680 power terminal.
 
-The alarm LED is a red 5 mm LED on GPIO10, driven through a 220 ohm resistor (CR-9, 29 November 2026). The onboard RGB LED is not used and stays off. The Jetson move will need a transistor, because the Jetson pins give less current.
+The alarm LED is a red 5 mm LED on GPIO10, driven through a 220 ohm resistor (CR-9, 29 November 2026). The onboard RGB LED (GPIO48) is not used. The firmware switches it off at start, because it can keep a colour from power-on. Bench, 29 November 2026: after the flash the red LED went on and off 3 times on `ALARM,1` and `ALARM,0`, and the onboard RGB LED stayed off. The Jetson move will need a transistor, because the Jetson pins give less current.
 
 The HW-508 buzzer needs a tone, not a steady level (user, 29 November 2026). The firmware drives GPIO13 with the ESP32 LEDC PWM output: 1700 Hz at 50 % duty while the buzzer is on, 0 % duty (pin LOW) while it is off. If `ledcAttach` fails at start, the buzzer stays silent.
 

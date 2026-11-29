@@ -291,6 +291,8 @@ void restartRoomBus() {
 void setup() {
   // Alarm outputs off before anything slow runs.
   pinMode(ROOM_ALARM_LED_PIN, OUTPUT);
+  // The onboard RGB LED can keep a colour from power-on; command it off (CR-9: it is not used).
+  rgbLedWrite(ROOM_ONBOARD_RGB_PIN, 0, 0, 0);
   // The buzzer tone runs on LEDC. If the attach fails, the pin stays LOW (silent).
   pinMode(ROOM_BUZZER_PIN, OUTPUT);
   digitalWrite(ROOM_BUZZER_PIN, LOW);

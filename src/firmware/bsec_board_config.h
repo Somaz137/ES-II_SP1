@@ -23,6 +23,8 @@ constexpr bool ROOM_DUST_LED_ACTIVE_LOW = true;
 // Alarm LED: red 5 mm LED on GPIO10 through 220 ohm, anode on the pin, active high
 // (user, 29 November 2026). The onboard RGB LED is not used and stays off.
 constexpr int ROOM_ALARM_LED_PIN = 10;
+// Onboard RGB LED (WS2812) of the ESP32-S3 board; the firmware only switches it off.
+constexpr int ROOM_ONBOARD_RGB_PIN = 48;
 constexpr bool ROOM_ALARM_LED_ACTIVE_HIGH = true;
 // Buzzer: HW-508 module on GPIO13 (user, 29 November 2026). The module needs a
 // PWM tone, not a steady level. The LEDC peripheral makes a square wave at
