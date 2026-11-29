@@ -2,7 +2,7 @@
 "use strict";
 const grid = document.getElementById("room-grid");
 const FACTS = [["Temperature", "temp_text"], ["Humidity", "humidity_text"], ["Dust", "dust_text"], ["Occupancy", "occupancy_text"]];
-const ONLINE_FOOT = {off: "Online access: off", starting: "Online access: starting", active: "Online: view-only link active", failed: "Online access failed"};
+const ONLINE_FOOT = {off: "Online access: off", starting: "Online access: starting", active: "Online: link active", failed: "Online access failed"};
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -39,7 +39,15 @@ async function refresh() {
   let seconds = 5;
   try {
     const response = await fetch("/api/rooms", {cache: "no-store"});
+    if (response.status === 401) {
+      const notice = document.getElementById("signed-out");
+      if (notice) notice.hidden = false;
+      document.getElementById("rooms-note").textContent = "Signed out · sign in again";
+      return;
+    }
     if (!response.ok) throw new Error("Room data unavailable");
+    const shown = document.getElementById("signed-out");
+    if (shown) shown.hidden = true;
     const data = await response.json();
     seconds = data.timing.dashboard_refresh_s || seconds;
     if (data.rooms.length) grid.replaceChildren(...data.rooms.map(drawCard));

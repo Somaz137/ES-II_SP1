@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Room Environment Safety Control</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='room.css') }}">
+{% block scripts %}{% endblock %}
+</head>
+<body data-page="{{ page }}">
+<a class="skip" href="#content">Skip to page content</a>
+<div class="frame">
+  <aside class="side" aria-label="Room Safety">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Room Safety</div>
+    <nav class="nav" aria-label="Pages">
+      <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v9H4z"/></svg><span>All rooms</span></a>
+      <a href="/rooms"{% if page == "rooms" %} aria-current="page"{% endif %}><span>Rooms</span></a>
+      <a href="/users"{% if page == "users" %} aria-current="page"{% endif %}><span>Users</span></a>
+    </nav>
+    <div class="side-foot">
+      <span class="online" id="online-foot">{% include "online_foot.html" %}</span>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <h1>{{ self.title() }}</h1>
+      {% if online %}
+      <form class="top-auth" action="/signout" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <span class="st">{{ user_name }}</span><span class="top-sep" aria-hidden="true">·</span><button class="btn-link">Sign out</button>
+      </form>
+      {% endif %}
+    </header>
+    <main class="content" id="content" tabindex="-1">
+      {% if error %}<div class="form-error" role="alert"><p>{{ error }}</p></div>{% endif %}
+      {% if notice %}<p class="meta" role="status">{{ notice }}</p>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+</body>
+</html>

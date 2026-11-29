@@ -45,3 +45,7 @@ Thumbs.db
 
 /src/room-[0-9]*.profile.yaml
 /src/room-demo-[0-9]*.profile.yaml
+
+# Online users: name, role and PIN hash (src/dashboard.py --add-user)
+/src/config/online_users.yaml
+/src/config/online_users.yaml.tmp

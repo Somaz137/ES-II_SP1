@@ -38,8 +38,8 @@
       <p class="field-error" id="hold_s-error"{% if not field_errors.hold_s %} hidden{% endif %}>{{ field_errors.hold_s | join(" ") if field_errors.hold_s }}</p>
     </div>
     <div class="acts">
-      <button class="btn btn-primary" data-control{% if locked %} disabled{% endif %}>{{ "Sign in to save limits" if locked else "Save limits" }}</button>
-      {% if locked %}<a class="btn btn-text" href="/signin?next=/room/{{ room.id }}/limits">Sign in</a>{% else %}<a class="btn btn-text" href="/room/{{ room.id }}/limits">Discard changes</a>{% endif %}
+      <button class="btn btn-primary" data-control{% if locked %} disabled{% endif %}>{{ "Save limits (view only)" if locked else "Save limits" }}</button>
+      {% if not locked %}<a class="btn btn-text" href="/room/{{ room.id }}/limits">Discard changes</a>{% endif %}
     </div>
     </fieldset>
   </form>

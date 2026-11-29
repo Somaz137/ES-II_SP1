@@ -12,11 +12,11 @@ import re
 import time
 from uuid import uuid4
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, session, url_for
 
 from occupancy_override import MODES
-from online_auth import (SECRET_FILE, LoginLimiter, check_password, new_csrf_token, prompt_password, read_secret,
-                         tokens_match, write_secret)
+from online_auth import SECRET_FILE, LoginLimiter, new_csrf_token, new_session_key, prompt_pin, read_secret, tokens_match
+from users import ROLES, USERS_FILE, User, UserStore, validate_pin
 
 from room_store import (DEFAULT_DB, EVENT_LIMIT_MAX, LABEL_MAX, METRICS, SERIES, SYSTEM_METRICS,
                         validate_label)
@@ -29,7 +29,9 @@ from settings import LOCAL_DASHBOARD_PORT, RUNTIME_DEFAULTS, SYSTEM_DEFAULTS, lo
 PAGES = [("index", "/", "Overview"), ("trends", "/trends", "Trends"), ("events", "/events", "Events"),
          ("limits", "/limits", "Patient limits"), ("system", "/system", "System")]
 # The pages a form may return to: All rooms, or a page of one room. Nothing else, so no open redirect.
-NEXT_PAGE = re.compile(r"/|/room/[0-9]+(?:/(?:trends|events|limits|system)?)?")
+NEXT_PAGE = re.compile(r"/|/rooms|/users|/room/[0-9]+(?:/(?:trends|events|limits|system)?)?")
+# The local dashboard has no sign-in: the person at this computer counts as an admin. Events say "by local".
+LOCAL_USER = User("local", "admin")
 # Card order on the All rooms page: red first, then amber, then calm.
 TONE_ORDER = {"red": 0, "amber": 1, "calm": 2}
 OCCUPANCY_WORDS = {"occupied": "Occupied", "not_occupied": "Not occupied", "no_camera": "No camera",
@@ -41,12 +43,14 @@ TREND_WINDOWS = {"24h": (86400, 60), "7d": (7 * 86400, 600), "30d": (30 * 86400,
 # Windows whose trend query is slow (millions of rows) are kept for trends_cache_s seconds.
 CACHED_WINDOWS = ("7d", "30d")
 cache_clock = time.monotonic  # replaced in tests
+# Online, only these need no sign-in: the sign-in page and its form, and the style and script files.
+OPEN_ENDPOINTS = {"signin", "signin_post", "static"}
 TUNNEL_OFF = {"state": "off", "url": None, "reason": None, "attempt": None, "attempts": None, "retry_in_s": None}
 TUNNEL_HELP = {
     "off": "The dashboard is served on this computer only. Start online access with dashboard.py --online.",
     "starting": "Waiting for cloudflared to report the link.",
-    "active": ("This link changes each time online access starts. Viewing is open to anyone with the link; "
-               "controls need sign-in."),
+    "active": ("This link changes each time online access starts. Everyone who opens it must sign in "
+               "with a user name and an 8-digit PIN."),
     "failed": "The dashboard still works on this computer. Monitoring and the local alarm are not affected.",
 }
 # Online origin only. The pages use no inline script or style.
@@ -73,7 +77,7 @@ def tunnel_words(state):
     """(state line, help line) for the System page; the page script shows the same text."""
     kind = state.get("state")
     if kind == "active":
-        return "View-only link active", TUNNEL_HELP["active"]
+        return "Online link active", TUNNEL_HELP["active"]
     if kind == "failed":
         return f"Online access failed: {state.get('reason')}", TUNNEL_HELP["failed"]
     if kind != "starting":
@@ -313,14 +317,16 @@ def room_card(room, status, now):
 
 
 def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel=None, session_hours=8,
-               limiter=None, registry=None):
+               limiter=None, registry=None, users=None):
     """The local origin (full controls), or with `online` the origin cloudflared points at.
 
     `registry` lists the rooms. Without it, `path` is the data file of one room (a development aid and
     the tests); with `demo` that room is simulated.
 
-    Online, every request counts as remote: reading is open, and every POST needs a signed-in
-    session and its CSRF token. `secret` holds the password hash and the session key.
+    Online, every request counts as remote: every page and every data call needs a signed-in user
+    (name and 8-digit PIN from `users`), and every POST also needs the CSRF token of the session.
+    The role decides what a user may do: viewer reads, nurse also uses the controls, admin also
+    manages users and rooms. `secret` holds the session key. The local origin counts as admin.
     """
     app = Flask(__name__)
     if registry is None:
@@ -329,8 +335,9 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
     trend_cache = {}  # (room id, window) -> (cached at, series)
     lifetime_s = session_hours * 3600
     if online:
-        if not secret:
-            raise ValueError("Online access needs a password. Run dashboard.py --set-password first.")
+        if not secret or users is None:
+            raise ValueError("Online access needs a session key and a user list. "
+                             "Run dashboard.py --add-user NAME --role admin first.")
         app.secret_key = secret["secret_key"]
         app.config.update(SESSION_COOKIE_NAME="room_online", SESSION_COOKIE_SECURE=True,
                           SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
@@ -338,9 +345,39 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
                           PERMANENT_SESSION_LIFETIME=timedelta(seconds=lifetime_s))
         limiter = limiter or LoginLimiter()
 
+    def user_of_session():
+        """The user of this session, or None. The user is looked up at each request, so a removed user is out at once."""
+        started = session.get("signed_in_at")
+        if not isinstance(started, (int, float)) or not 0 <= time.time() - started < lifetime_s:
+            return None
+        try:
+            return users.get(session.get("user"))
+        except (OSError, ValueError):
+            return None  # an unreadable user list signs everybody out; nobody gets in by mistake
+
+    def current_user():
+        if not online:
+            return LOCAL_USER
+        if not hasattr(g, "user"):
+            g.user = user_of_session()
+        return g.user
+
     def signed_in():
-        started = session.get("signed_in_at") if online else None
-        return isinstance(started, (int, float)) and 0 <= time.time() - started < lifetime_s
+        return current_user() is not None
+
+    def need(role):
+        """Refuse the request unless the user has at least this role. The page also hides the control; this is the check."""
+        user = current_user()
+        if user is None or not user.can(role):
+            abort(403, description="Your role does not allow this.")
+        return user
+
+    def by_words(user):
+        """Who did it, in the words of an event: 'local', or 'nurse_anna (online)'."""
+        return "local" if not online else f"{user.name} (online)"
+
+    def by_name(user):
+        return "local" if not online else user.name
 
     def csrf_token():
         if not online:
@@ -358,20 +395,30 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
 
     @app.context_processor
     def online_context():
-        return {"online": online, "signed_in": signed_in(), "locked": online and not signed_in(),
+        user = current_user()
+        # `locked`: the controls are shown but cannot be used (a viewer). Pages are not served to anyone not signed in.
+        return {"online": online, "signed_in": user is not None, "locked": user is None or not user.can("nurse"),
+                "is_admin": user is not None and user.can("admin"), "user_name": user.name if user else None,
                 "csrf_token": csrf_token(), "tunnel": tunnel_state(),
                 "tunnel_controls": tunnel is not None and not online}
 
     @app.before_request
     def online_gate():
-        if not online or request.method != "POST":
-            return
-        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        if not online:
+            return None
+        if request.method == "POST":
+            if request.headers.get("Sec-Fetch-Site") == "cross-site":
+                abort(403)
+            if not tokens_match(session.get("csrf"), request.form.get("csrf_token")):
+                abort(403)
+        if request.endpoint in OPEN_ENDPOINTS or signed_in():
+            return None
+        if request.method == "POST":
             abort(403)
-        if not tokens_match(session.get("csrf"), request.form.get("csrf_token")):
-            abort(403)
-        if request.endpoint not in {"signin_post"} and not signed_in():
-            abort(403)
+        if request.path.startswith("/api/"):
+            return jsonify(error="signed_out"), 401
+        target = request.path if NEXT_PAGE.fullmatch(request.path) else "/"
+        return redirect("/signin?next=" + target, code=303)
 
     @app.after_request
     def online_headers(response):
@@ -555,27 +602,41 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         def signin_post():
             # CF-Connecting-IP is only a rate-limit key, never a reason to trust a request.
             client = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
-            wait = limiter.wait_s(client)
+            name = request.form.get("name", "").strip().lower()[:64]
+            wait = limiter.wait_s(client, name)
             if wait:
                 minutes = max(1, math.ceil(wait / 60))
                 return render_signin(f"Too many failed sign-ins. Try again in {minutes} min.", 429)
-            if not check_password(secret, request.form.get("password", "")):
-                limiter.failed(client)
-                broadcast.add_event("online_signin_failed", "Online sign-in failed")
-                return render_signin("The password is not correct.", 401)
+            try:
+                user = users.check(name, request.form.get("pin", ""))
+            except (OSError, ValueError):
+                return render_signin("Sign-in does not work now. Ask an admin.", 503)
+            if user is None:
+                limiter.failed(client, name)
+                # An unknown name is not written to the log: it may be a typing error or a secret typed in the wrong box.
+                known = False
+                try:
+                    known = users.get(name) is not None
+                except (OSError, ValueError):
+                    pass
+                broadcast.add_event("online_signin_failed", f"Online sign-in failed for {name}" if known
+                                    else "Online sign-in failed (unknown user)")
+                return render_signin("The name or the PIN is not correct.", 401)
             limiter.succeeded(client)
             session.clear()
             session.permanent = True
+            session["user"] = user.name
             session["signed_in_at"] = time.time()
             session["csrf"] = new_csrf_token()
-            broadcast.add_event("online_signed_in", "Signed in online")
+            broadcast.add_event("online_signed_in", f"{user.name} signed in online ({user.role})")
             target = request.form.get("next", "")
             return redirect(target if NEXT_PAGE.fullmatch(target) else url_for("all_rooms"), code=303)
 
         @app.post("/signout")
         def signout():
+            who = session.get("user") or "unknown"
             session.clear()
-            broadcast.add_event("online_signed_out", "Signed out online")
+            broadcast.add_event("online_signed_out", f"{who} signed out online")
             return redirect(url_for("all_rooms"), code=303)
 
     def local_tunnel():
@@ -606,19 +667,34 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
 
     @app.post("/room/<int:room_id>/profile")
     def profile(room_id):
+        user = need("nurse")
         room, store = room_of(room_id)
         try:
-            store.save_profile(parse_profile_form(request.form))
+            old = store.load_profile()
+        except (OSError, ValueError):
+            old = None
+        try:
+            new = parse_profile_form(request.form)
+            store.save_profile(new)
         except ProfileFormError as error:
             return render_limits(room, store, str(error), request.form, error.fields), 400
         except ValueError as error:
             return render_limits(room, store, str(error), request.form), 400
         except OSError:
             return render_limits(room, store, "Could not save the patient profile.", request.form), 503
+        who = by_words(user)
+        store.add_event("profile_saved", f"Patient limits saved by {who}.")
+        # One event for each limit that was taken away, so the log shows what stopped being watched.
+        for metric, (name, unit) in METRICS.items():
+            before = (old or {}).get("limits", {}).get(metric)
+            if before and metric not in new["limits"]:
+                store.add_event("limit_removed", f"{name} limit removed (was {number_text(before[0])}"
+                                                 f"\u2013{number_text(before[1])} {unit}) by {who}.")
         return redirect(url_for("limits", room_id=room_id), code=303)
 
     @app.post("/room/<int:room_id>/acknowledge")
     def acknowledge(room_id):
+        user = need("nurse")
         room, store = room_of(room_id)
         status = store.read("status")
         status = status if isinstance(status, dict) else {}
@@ -632,12 +708,14 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
                 or isinstance(updated, bool) or not isinstance(updated, (int, float))
                 or time.time() - updated > effective_timing(status)["status_stale_after_s"]):
             abort(409)
+        store.write("communication_ack_by", by_words(user))  # before the token: the monitor reads it when the token changes
         store.write("communication_ack", token)
         return redirect(back(room_id), code=303)
 
     @app.post("/room/<int:room_id>/silence")
     def silence(room_id):
         """Ask the monitor to silence the buzzer of this room for the limit alerts shown."""
+        user = need("nurse")
         room, store = room_of(room_id)
         status = current_status(store)
         if status is None:
@@ -650,19 +728,74 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
             abort(409, description="No unsilenced limit alert is active. Nothing was silenced.")
         if request.form.get("token") != current:
             abort(409, description="The active limit alerts changed. Reload the page and try again.")
+        store.write("alarm_silence_by", by_words(user))
         store.write("alarm_silence", current)
         return redirect(back(room_id), code=303)
 
     @app.post("/room/<int:room_id>/occupancy")
     def occupancy(room_id):
         """Store a manual occupancy request for this room; mode auto returns to the camera."""
+        user = need("nurse")
         room, store = room_of(room_id)
         mode = request.form.get("mode")
         if mode not in MODES:
             abort(400, description="Unknown occupancy setting. Nothing was changed.")
         store.write("occupancy_override", {"mode": mode, "set_at": time.time(),
-                                           "set_from": "online" if online else "local", "id": uuid4().hex})
+                                           "set_from": "online" if online else "local", "by": by_name(user),
+                                           "id": uuid4().hex})
         return redirect(back(room_id), code=303)
+
+    def admin_pin_ok(user):
+        """Online, an admin enters their own PIN again before each change; on this computer no PIN is needed."""
+        if not online:
+            return True
+        client = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
+        if limiter.wait_s(client, user.name):
+            return False
+        if users.check(user.name, request.form.get("admin_pin", "")) is None:
+            limiter.failed(client, user.name)
+            return False
+        return True
+
+    def render_users(error=None, notice=None, code=200):
+        return render_template("users.html", page="users", users=users.list(), roles=ROLES, error=error,
+                               notice=notice, online_admin_pin=online), code
+
+    @app.get("/users")
+    def users_page():
+        need("admin")
+        if users is None:
+            abort(404)
+        return render_users()
+
+    def change_users(action, done):
+        """Run one user change for an admin: role, PIN again (online), the change, then one event."""
+        admin = need("admin")
+        if users is None:
+            abort(404)
+        if not admin_pin_ok(admin):
+            return render_users("Enter your own PIN again to confirm this change.", code=403)
+        try:
+            words = action()
+        except (ValueError, OSError) as problem:
+            return render_users(str(problem), code=400)
+        broadcast.add_event(done, f"{words} by {by_words(admin)}.")
+        return render_users(notice=f"{words}.")
+
+    @app.post("/users/add")
+    def users_add():
+        name, role, pin = request.form.get("name", "").strip().lower(), request.form.get("role", ""), request.form.get("pin", "")
+        return change_users(lambda: (users.add(name, role, pin), f"User {name} added ({role})")[1], "user_added")
+
+    @app.post("/users/remove")
+    def users_remove():
+        name = request.form.get("name", "")
+        return change_users(lambda: (users.remove(name), f"User {name} removed")[1], "user_removed")
+
+    @app.post("/users/reset-pin")
+    def users_reset_pin():
+        name, pin = request.form.get("name", ""), request.form.get("pin", "")
+        return change_users(lambda: (users.reset_pin(name, pin), f"PIN reset for {name}")[1], "user_pin_reset")
 
     return app
 
@@ -680,7 +813,7 @@ def record_tunnel_change(store, state):
         elif state.get("attempt") == 1 and not state.get("reason"):
             store.add_event("online_starting", "Online access starting (cloudflared started)")
     elif state["state"] == "active":
-        store.add_event("online_started", "Online access started (view-only link)")
+        store.add_event("online_started", "Online access started (sign-in needed)")
     elif state["state"] == "failed":
         store.add_event("online_failed", f"Online access failed: {state['reason']}")
     elif state["state"] == "off":
@@ -688,7 +821,7 @@ def record_tunnel_change(store, state):
 
 
 def report_tunnel_change(state):
-    words = {"starting": "starting", "active": "view-only link active", "failed": "failed", "off": "off"}
+    words = {"starting": "starting", "active": "link active", "failed": "failed", "off": "off"}
     word = words[state["state"]]
     if state["state"] == "starting" and state.get("attempt"):
         word += f" (attempt {state['attempt']} of {state['attempts']}" + (
@@ -697,7 +830,7 @@ def report_tunnel_change(state):
     print(f"Online access: {word}" + (f" · {detail}" if detail else ""), flush=True)
 
 
-def start_online(path, demo, secret, settings, registry=None):
+def start_online(path, demo, secret, settings, registry=None, users=None):
     """Serve the online origin on 127.0.0.1 and start cloudflared; returns the tunnel, or None."""
     from werkzeug.serving import make_server
 
@@ -718,7 +851,7 @@ def start_online(path, demo, secret, settings, registry=None):
                     public_url=settings["online_public_url"], waits=settings["online_retry_waits_s"],
                     log=BoundedLog(log_path), on_change=changed)
     app = create_app(path, demo=demo, online=True, secret=secret, tunnel=tunnel,
-                     session_hours=settings["online_session_hours"], registry=registry)
+                     session_hours=settings["online_session_hours"], registry=registry, users=users)
     try:
         server = make_server("127.0.0.1", settings["online_port"], app, threaded=True)
     except OSError as error:
@@ -732,10 +865,38 @@ def start_online(path, demo, secret, settings, registry=None):
         server.shutdown()
     atexit.register(stop)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # a normal exit runs the atexit cleanup
-    print(f"Online origin on http://127.0.0.1:{settings['online_port']} (view-only; only cloudflared uses it). "
+    print(f"Online origin on http://127.0.0.1:{settings['online_port']} (sign-in needed; only cloudflared uses it). "
           f"cloudflared output: {log_path}", flush=True)
     tunnel.start()
     return tunnel
+
+
+def user_command(args, store, ask=None):
+    """The terminal commands for users, the fallback when the page does not work. Returns the exit code."""
+    ask = ask or getpass.getpass
+    try:
+        if args.add_user:
+            if not args.role:
+                print("Give a role: --role viewer, nurse or admin.")
+                return 1
+            store.add(args.add_user, args.role, prompt_pin(ask))
+            print(f"User {args.add_user} ({args.role}) saved in {store.path}.")
+        elif args.remove_user:
+            store.remove(args.remove_user)
+            print(f"User {args.remove_user} removed.")
+        elif args.reset_pin:
+            validate_name_exists = store.get(args.reset_pin)
+            if validate_name_exists is None:
+                raise ValueError(f"There is no user {args.reset_pin}.")
+            store.reset_pin(args.reset_pin, prompt_pin(ask))
+            print(f"PIN reset for {args.reset_pin}.")
+        else:
+            for user in store.list():
+                print(f"{user.name}\t{user.role}")
+    except (ValueError, OSError) as problem:
+        print(problem)
+        return 1
+    return 0
 
 
 def main(argv=None):
@@ -744,35 +905,37 @@ def main(argv=None):
     parser.add_argument("--rooms-db", type=Path, help="The room registry file (default src/rooms.sqlite3)")
     parser.add_argument("--demo", action="store_true", help="The three simulated rooms of monitor.py --demo")
     parser.add_argument("--online", action="store_true",
-                        help="also serve the view-only online origin and start a cloudflared tunnel")
-    parser.add_argument("--set-password", action="store_true", help="set the online sign-in password and exit")
+                        help="also serve the online origin (sign-in needed) and start a cloudflared tunnel")
+    parser.add_argument("--add-user", metavar="NAME", help="add an online user (asks for an 8-digit PIN) and exit")
+    parser.add_argument("--role", choices=ROLES, help="the role for --add-user")
+    parser.add_argument("--remove-user", metavar="NAME", help="remove an online user and exit")
+    parser.add_argument("--reset-pin", metavar="NAME", help="set a new PIN for an online user and exit")
+    parser.add_argument("--list-users", action="store_true", help="list the online users and exit")
+    parser.add_argument("--users", type=Path, default=USERS_FILE, help=argparse.SUPPRESS)
     parser.add_argument("--secret", type=Path, default=SECRET_FILE, help=argparse.SUPPRESS)
     parser.add_argument("--runtime", type=Path, default=RUNTIME_FILE)
     args = parser.parse_args(argv)
-    if args.set_password:
-        try:
-            write_secret(args.secret, prompt_password(getpass.getpass))
-        except ValueError as problem:
-            print(problem)
-            return 1
-        print(f"Online password saved as a hash in {args.secret}. Restart dashboard.py --online to use it.")
-        return 0
+    store = UserStore(args.users)
+    if args.add_user or args.remove_user or args.reset_pin or args.list_users:
+        return user_command(args, store)
     path = args.db or DEFAULT_DB
     registry = None if args.db else open_registry(demo=args.demo, path=args.rooms_db)
     tunnel = None
     if args.online:
         try:
             settings = load_online_settings(args.runtime)
-            secret = read_secret(args.secret)
+            secret = read_secret(args.secret) or {"secret_key": new_session_key()}
+            has_admin = any(user.role == "admin" for user in store.list())
         except (OSError, ValueError) as problem:
-            settings, secret = None, None
+            settings, secret, has_admin = None, None, False
             print(f"Online access was not started: {problem}")
-        if settings and secret is None:
-            print("Online access was not started: no online password is set. Run python src/dashboard.py "
-                  "--set-password, then start again with --online. The local dashboard runs now.")
+        if settings and not has_admin:
+            print("Online access was not started: there is no admin user. Run python src/dashboard.py "
+                  "--add-user NAME --role admin, then start again with --online. The local dashboard runs now.")
         elif settings:
-            tunnel = start_online(path, args.demo, secret, settings, registry)
-    create_app(path, demo=args.demo, tunnel=tunnel, registry=registry).run(host="127.0.0.1", port=LOCAL_DASHBOARD_PORT)
+            tunnel = start_online(path, args.demo, secret, settings, registry, store)
+    create_app(path, demo=args.demo, tunnel=tunnel, registry=registry, users=store).run(
+        host="127.0.0.1", port=LOCAL_DASHBOARD_PORT)
     return 0
 
 

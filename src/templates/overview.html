@@ -23,7 +23,7 @@
     <button type="submit" name="mode" value="{{ value }}" data-control aria-pressed="{{ 'true' if value == 'auto' else 'false' }}"{% if locked %} disabled{% endif %}>{{ label }}</button>
     {% endfor %}
   </form>
-  {% if locked %}<p class="meta occ-lock">Sign in to change room occupancy.</p>{% endif %}
+  {% if locked %}<p class="meta occ-lock">Your role is view only. It cannot change room occupancy.</p>{% endif %}
 </section>
 <section class="cols">
   <article class="card chart-card">

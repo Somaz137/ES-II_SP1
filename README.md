@@ -94,14 +94,16 @@ Every entry below exists on this branch, except `src/config/online_secret.yaml`,
 | `src/occupancy_rule.py` | The confirmation and hold rule. Pure logic, no clock reads. | You change when the room counts as occupied. |
 | `src/occupancy_override.py` | The manual occupancy setting: reads the stored request, applies its expiry, logs changes, starts the camera hold. | You change the override. |
 | `src/bsec_state_store.py` | The Bosch calibration state file `<database name>.bsec_state.json`, replies to the board's requests. | You change the BSEC save or restore. |
-| `src/online_auth.py` | Online password file, sign-in rate limit, CSRF tokens. | You change online sign-in. |
+| `src/online_auth.py` | Session key (read only), sign-in rate limit, CSRF tokens. | You change online sign-in. |
+| `src/users.py` | Online users: names, roles, PIN hashes (`online_users.yaml`). | You change users or roles. |
 | `src/online_tunnel.py` | Starts and watches `cloudflared`. | You change online access. |
 | `src/settings.py` | Loads and checks the three YAML files. Holds the defaults and the demo values. | You add a setting. |
 | `src/simulated_input.py` | Simulated board records for `--demo`. | You change the demo. |
 | `src/config/runtime.yaml` | Host timing: fault check 5 s, serial retry 5 s, poll 0.05 s, reading gap 10 s, dashboard overdue 9 s and refresh 5 s, camera 5 s, occupancy rule, manual setting and camera fault keys, person confidence, readings kept 30 days, events kept 90 days, alarm confirmation 2 s, online access options. | You tune host timing. |
 | `src/config/alerts.yaml` | Communication timeout and sensor-error timeout (both 120 s), and `sensor_clear_readings` (3 good readings end a sensor alert). | You change the fault timeouts. |
 | `src/config/system.yaml` | The dust limit (`no_limit` as shipped), the limit-alert end rule (`limit_clear`: margins 0.3 °C, 2 % RH, 10 % of the dust limit, and 6 s), the EPA index table (`dust_index.breakpoints`), dust sensitivity, baseline rule, the 100 mV dust floor. | You set system limits. |
-| `src/config/online_secret.yaml` | Not in git. Created by `src/dashboard.py --set-password`. Holds the online password hash. | Never edit it by hand. |
+| `src/config/online_secret.yaml` | Not in git. Holds the session key (`secret_key`). The code never writes it. | Never edit it by hand. |
+| `src/config/online_users.yaml` | Not in git. Written by `dashboard.py --add-user` and the Users page. Holds names, roles and PIN hashes. | Never edit it by hand. |
 | `src/templates/` | Dashboard HTML: shared layout `room.html`, pages `overview`, `trends`, `events`, `limits`, `system`, the sign-in page and the online footer. | You change page markup. |
 | `src/static/` | `room.js` (page logic), `chart.js` (the project's own SVG line charts), `room.css`. | You change page behaviour or style. |
 | `src/firmware/` | The ESP32-S3 sketch, its headers and host tests. See the [firmware guide](src/firmware/README.md). | You change or flash the board. |
@@ -343,7 +345,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now room-monitor.service room-dashboard.service
 ```
 
-For online access use `room-online.service` in place of `room-dashboard.service` (it also serves the local page; set the password first). Look at a service with `systemctl status room-monitor` and `journalctl -u room-monitor`.
+For online access use `room-online.service` in place of `room-dashboard.service` (it also serves the local page; make an admin user first). Look at a service with `systemctl status room-monitor` and `journalctl -u room-monitor`.
 
 Sensor check (stop the monitor first):
 
@@ -453,16 +455,20 @@ History only (15 to 19 November 2026, not current guidance): the [implementation
 Older preparation notes and component checklists describe the state before the recorded Linux sessions.
 Do not repeat completed checks without a change, failure or specific open concern.
 
-## Online access (opt-in, view-only)
+## Online access (opt-in, sign-in needed)
 
-Monitoring, alerts and the local alarm never depend on the internet. Online access starts only on request. Install `cloudflared` separately, then set the online password once (it is stored as a hash in the git-ignored `src/config/online_secret.yaml`):
+Monitoring, alerts and the local alarm never depend on the internet. Online access starts only on request. Install `cloudflared` separately. Then make the first admin user. The command asks for an 8-digit PIN. The PIN is stored as a hash in the git-ignored `src/config/online_users.yaml` (file mode 600):
 
 ```text
-python src/dashboard.py --set-password
+python src/dashboard.py --add-user NAME --role admin
 python src/dashboard.py --online
 ```
 
-`--online` also serves a view-only origin on 127.0.0.1:5001 and starts a Cloudflare quick tunnel to it. The random `trycloudflare.com` link changes on each start and appears on the System page (with Copy link) on this computer. Anyone with the link can view. Saving limits, silencing and acknowledging online need the password. On this computer they need no sign-in. Without a password or without `cloudflared`, the local dashboard still runs and the System page says why online access is off or failed. Stop online access by stopping `dashboard.py`. Port, program path and sign-in lifetime are in `src/config/runtime.yaml`. Design: [online access](report/design_notes/superpowers/specs/2026-11-19-online-access-design.md).
+`--online` also serves the online origin on 127.0.0.1:5001 and starts a Cloudflare quick tunnel to it. The random `trycloudflare.com` link changes on each start and appears on the System page (with Copy link) on this computer. Everyone who opens the link must sign in with a user name and an 8-digit PIN. Without sign-in, pages go to the sign-in page and data calls answer 401. An open page then says "Signed out · sign in again". A sign-in lasts 8 h (`online_session_hours`). The sign-in is limited for each client, for each user name and in total.
+
+Roles: **viewer** sees the pages. **nurse** also uses Silence, Acknowledge, occupancy and the patient limits (change, Remove limit). **admin** also manages users and rooms. Each control checks the role on the server. On this computer there is no sign-in: it counts as admin, and events say "by local". Events name the user, for example "Alarm silenced by anna (online)".
+
+Users page (`/users`, admin only, also online): add a user, remove a user, reset a PIN. Online, the admin enters their own PIN again before each change. Each change is an event. The last admin cannot be removed. Terminal commands for the same (the first admin, or a dashboard that does not work): `--add-user NAME --role ROLE`, `--remove-user NAME`, `--reset-pin NAME`, `--list-users`. The session key stays in `src/config/online_secret.yaml`; the code only reads `secret_key` from it and ignores an old `password_hash` (the shared password is gone). Without the file, the session key lives until `dashboard.py` stops. Without an admin user or without `cloudflared`, the local dashboard still runs and the System page says why online access is off or failed. Stop online access by stopping `dashboard.py`. Port, program path and sign-in lifetime are in `src/config/runtime.yaml`. Design: [online access](report/design_notes/superpowers/specs/2026-11-19-online-access-design.md).
 
 ## Dashboard
 

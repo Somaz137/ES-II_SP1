@@ -108,6 +108,11 @@ def check_state(state, reason, message):
     return {"state": state, "reason": reason, "message": message}
 
 
+
+def by_words(by):
+    """' by nurse_anna (online)' for an event, or nothing when the request names nobody (an old request)."""
+    return f" by {by}" if isinstance(by, str) and by else ""
+
 class RoomSession:
     prune_batch = 5000
 
@@ -141,19 +146,19 @@ class RoomSession:
         """Queue an event; it is logged on the next update."""
         self.pending_events.append((kind, message))
 
-    def note_acknowledgment(self):
+    def note_acknowledgment(self, by=None):
         """Record that a person acknowledged the communication alert; logged on the next update."""
         self.pending_events.append(
-            ("communication_acknowledged", "Communication alert acknowledged on the dashboard."))
+            ("communication_acknowledged", "Communication alert acknowledged on the dashboard" + by_words(by) + "."))
 
-    def acknowledge_restored(self, token):
+    def acknowledge_restored(self, token, by=None):
         """Clear every restored row when the token is the one published; True when rows were cleared."""
         if not self.restored or token is None or token != self.restored_id:
             return False
         names = ", ".join(row["kind"] for row in self.restored)
         self.restored, self.restored_id = [], None
         self.pending_events.append(("restored_acknowledged",
-                                    f"Restored alerts acknowledged on the dashboard: {names}."))
+                                    f"Restored alerts acknowledged on the dashboard{by_words(by)}: {names}."))
         return True
 
     def track_restored(self, faults, status, wall):
@@ -176,7 +181,7 @@ class RoomSession:
         if self.alarm is not None:
             self.alarm.fault_check()
 
-    def silence_alarm(self, token, wall):
+    def silence_alarm(self, token, wall, by=None):
         """Apply a dashboard silence request; True and an event only when applied."""
         if self.alarm is None:
             return False
@@ -186,7 +191,7 @@ class RoomSession:
         conditions = "; ".join(condition(metric, direction, self.limit(metric, direction))
                                for metric, direction, _ in keys)
         self.pending_events.append(("alarm_silenced", (
-            f"Local alarm silenced on the dashboard. Buzzer off for: {conditions}. "
+            f"Local alarm silenced on the dashboard{by_words(by)}. Buzzer off for: {conditions}. "
             "The LED stays on while the alert is active.")))
         return True
 

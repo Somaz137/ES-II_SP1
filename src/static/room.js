@@ -565,7 +565,7 @@ function renderEvents(v) {
       button.className = "btn btn-sm btn-amber";
       button.setAttribute("form", "ack");
       button.dataset.control = "";
-      button.textContent = LOCKED ? "Sign in to acknowledge" : "Acknowledge";
+      button.textContent = LOCKED ? "Acknowledge (view only)" : "Acknowledge";
       button.disabled = LOCKED;
       wrap.append(button);
     }
@@ -734,7 +734,7 @@ function apiUrl() {
 // ---------- online access ----------
 // The server words the state line and help (dashboard.tunnel_words); only the tone is chosen here.
 const ONLINE_TONE = { off: "none", starting: "amber", active: "green", failed: "red" };
-const ONLINE_FOOT = { off: "Online access: off", starting: "Online access: starting", active: "Online: view-only link active", failed: "Online access failed" };
+const ONLINE_FOOT = { off: "Online access: off", starting: "Online access: starting", active: "Online: link active", failed: "Online access failed" };
 function renderOnline(online) {
   if (!online) return;
   $("online-foot").textContent = ONLINE_FOOT[online.state] || ONLINE_FOOT.off;
@@ -789,14 +789,24 @@ function render() {
   else if (PAGE === "limits") renderLimits(v);
   else if (PAGE === "system") renderSystem(v);
 }
+// A 401 means the sign-in ended or the user was removed. Say so, so that nobody reads it as a system fault.
+function signedOut() {
+  if ($("signed-out")) $("signed-out").hidden = false;
+  $("connection").textContent = "Signed out · sign in again";
+  setTone($("connection-dot"), "amber");
+  $("silence").hidden = true;
+  $("ack").hidden = true;
+}
 async function refresh() {
   const id = ++refreshId;
   clearTimeout(timer);
   try {
     const response = await fetch(apiUrl(), {cache: "no-store"});
+    if (response.status === 401) { signedOut(); return; }
     if (!response.ok) throw new Error("Dashboard data unavailable");
     const data = await response.json();
     if (id !== refreshId) return;
+    if ($("signed-out")) $("signed-out").hidden = true;
     latest = derive(data);
     refreshSeconds = data.timing.dashboard_refresh_s || 10;
     if (PAGE === "events") {

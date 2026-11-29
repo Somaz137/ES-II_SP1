@@ -366,3 +366,11 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .room-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; width: 100%; }
 .room-facts dt { color: var(--muted); font-size: var(--s12); }
 .room-facts dd { font-weight: 600; }
+
+/* Signed-out notice (online): shown by the page script when a data call answers 401. */
+.signed-out { display: flex; align-items: center; gap: var(--s16); padding: var(--s12) var(--s16); margin-bottom: var(--s16); background: var(--amber-soft, #fff4d6); border: 1px solid var(--hair); border-radius: 8px; font-weight: 600; }
+.signed-out[hidden] { display: none; }
+/* Users and Rooms pages */
+.plain-table { width: 100%; border-collapse: collapse; }
+.plain-table th, .plain-table td { text-align: left; padding: 8px 12px 8px 0; border-top: 1px solid var(--hair); vertical-align: middle; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

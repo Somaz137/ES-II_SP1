@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from occupancy_override import OverrideTracker, parse_override, resolve
+from occupancy_override import OverrideTracker, parse_override, parse_request, resolve
 
 
 class FakeStore:
@@ -149,3 +149,8 @@ def test_expiry_event_shows_set_at_plus_duration_not_publish_time():
     due = time.strftime("%H:%M", time.localtime(base + 900))
     late = time.strftime("%H:%M", time.localtime(base + 1500))
     assert f"expired at {due}" in text and f"expired at {late}" not in text
+
+
+def test_request_keeps_who_pressed_the_button():
+    assert parse_request({**request("occupied", 5, "q", "online"), "by": "anna"})["by"] == "anna"
+    assert "by" not in parse_request({**request("occupied", 5, "q", "online"), "by": 7})

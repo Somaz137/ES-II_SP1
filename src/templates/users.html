@@ -1,0 +1,50 @@
+{% extends "admin_base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<section class="card" aria-labelledby="users-title">
+  <h2 id="users-title">Users</h2>
+  <p class="help">Roles: viewer sees the pages. Nurse also uses Silence, Acknowledge, occupancy and the patient limits. Admin also manages users and rooms. The PIN has 8 digits and is never shown again.</p>
+  <table class="plain-table">
+    <thead><tr><th>Name</th><th>Role</th><th>New PIN</th><th></th></tr></thead>
+    <tbody>
+    {% for user in users %}
+    <tr>
+      <td>{{ user.name }}</td><td>{{ user.role }}</td>
+      <td>
+        <form method="post" action="/users/reset-pin" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ user.name }}">
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" aria-label="New PIN for {{ user.name }}" required>
+          {% if online_admin_pin %}<input name="admin_pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" aria-label="Your own PIN" placeholder="Your PIN" required>{% endif %}
+          <button class="btn btn-sm">Reset PIN</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/users/remove" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="name" value="{{ user.name }}">
+          {% if online_admin_pin %}<input name="admin_pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" aria-label="Your own PIN" placeholder="Your PIN" required>{% endif %}
+          <button class="btn btn-sm btn-red">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="4">No users yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card" aria-labelledby="add-user-title">
+  <h2 id="add-user-title">Add a user</h2>
+  <form method="post" action="/users/add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field"><label for="new-name">User name</label>
+      <input id="new-name" name="name" maxlength="32" autocomplete="off" autocapitalize="none" required></div>
+    <div class="field"><label for="new-role">Role</label>
+      <select id="new-role" name="role">{% for role in roles %}<option value="{{ role }}">{{ role }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="new-pin">PIN (8 digits)</label>
+      <input id="new-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="new-password" required></div>
+    {% if online_admin_pin %}
+    <div class="field"><label for="add-admin-pin">Your own PIN, to confirm</label>
+      <input id="add-admin-pin" name="admin_pin" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off" required></div>
+    {% endif %}
+    <div class="acts"><button class="btn btn-primary">Add user</button></div>
+  </form>
+</section>
+{% endblock %}

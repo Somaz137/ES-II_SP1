@@ -98,18 +98,19 @@ class RoomRunner:
         silence = self.store.read("alarm_silence")
         if silence != self.last_silence:
             self.last_silence = silence
-            self.session.silence_alarm(silence, self.wall)
+            self.session.silence_alarm(silence, self.wall, self.store.read("alarm_silence_by"))
         self.override.poll(self.wall, now)
         self.session.alarm_fault_check()
         request = self.store.read("communication_ack")
         if request != self.last_ack:
             self.last_ack = request
             # One Acknowledge clears every restored row of the room, and the latched communication alert.
-            cleared = self.session.acknowledge_restored(request)
+            who = self.store.read("communication_ack_by")
+            cleared = self.session.acknowledge_restored(request, who)
             latched = state.communication.alert_active and not state.communication.timed_out
             if latched and (cleared or request == self.displayed_alert):
                 if not cleared:
-                    self.session.note_acknowledgment()
+                    self.session.note_acknowledgment(who)
                 return acknowledge_monitoring_communication(state, now)
         return state
 

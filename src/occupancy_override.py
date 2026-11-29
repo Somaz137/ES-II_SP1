@@ -15,8 +15,11 @@ def parse_request(raw):
     if isinstance(set_at, bool) or not isinstance(set_at, (int, float)) or not math.isfinite(set_at):
         return None
     set_from = raw.get("set_from")
-    return {"mode": raw["mode"], "set_at": set_at,
-            "set_from": set_from if set_from in SOURCES else "local", "id": raw.get("id")}
+    request = {"mode": raw["mode"], "set_at": set_at,
+               "set_from": set_from if set_from in SOURCES else "local", "id": raw.get("id")}
+    if isinstance(raw.get("by"), str) and raw["by"]:  # who pressed the button; only in a request from this version
+        request["by"] = raw["by"][:64]
+    return request
 
 
 def parse_override(raw):
@@ -70,17 +73,18 @@ class OverrideTracker:
         if request is None:
             return
         mode, set_at = request["mode"], request["set_at"]
+        who = f" by {request['by']}" if request.get("by") else ""
         if log:
             if mode == "auto":
                 self.session.note_event("occupancy_override_cleared",
-                                        f"Occupancy returned to Automatic by hand at {clock_text(set_at)}.")
+                                        f"Occupancy returned to Automatic by hand{who} at {clock_text(set_at)}.")
             elif mode == "occupied":
                 self.session.note_event("occupancy_override_set",
-                                        f"Occupancy set to occupied by hand at {clock_text(set_at)}. "
+                                        f"Occupancy set to occupied by hand{who} at {clock_text(set_at)}. "
                                         "It stays until a person presses Automatic.")
             else:
                 self.session.note_event("occupancy_override_set",
-                                        f"Occupancy set to not occupied by hand at {clock_text(set_at)}. "
+                                        f"Occupancy set to not occupied by hand{who} at {clock_text(set_at)}. "
                                         f"It returns to the camera at {clock_text(set_at + self.duration_s)}.")
         elapsed = max(0, wall - set_at)
         if mode == "occupied" and self.camera is not None and elapsed < self.duration_s:

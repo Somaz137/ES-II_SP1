@@ -147,8 +147,8 @@ def test_silence_and_acknowledge_act_on_one_room(registry):
     calls = {1: [], 2: []}
     for room_id in calls:
         session = supervisor.runners[room_id][1].session
-        session.silence_alarm = lambda token, wall, calls=calls[room_id]: calls.append(("silence", token))
-        session.acknowledge_restored = lambda token, calls=calls[room_id]: calls.append(("ack", token)) or False
+        session.silence_alarm = lambda token, wall, by=None, calls=calls[room_id]: calls.append(("silence", token))
+        session.acknowledge_restored = lambda token, by=None, calls=calls[room_id]: calls.append(("ack", token)) or False
     registry.store(2).write("alarm_silence", "token-b")
     registry.store(2).write("communication_ack", "ack-b")
     run(supervisor, 6, registry, start=6)
