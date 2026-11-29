@@ -222,6 +222,9 @@ def validate_runtime_settings(data: object) -> None:
 # System setup for dust and the air quality index. Equal to src/config/system.yaml; a test keeps them equal.
 # The index table is the US EPA PM2.5 table (see the comment in system.yaml for the source).
 SYSTEM_DEFAULTS = {
+    # The most rooms one monitor runs, and the hold time (s) of a new room's empty profile.
+    "max_rooms": 3,
+    "new_room_hold_s": 60,
     "dust": {
         "upper_limit": NO_LIMIT, "hold_s": NO_LIMIT, "sensitivity_mv_per_mg_m3": 5000,
         "baseline_window_s": 86400, "baseline_min_s": 600, "baseline_gap_s": 60,
@@ -246,6 +249,8 @@ SYSTEM_DEFAULTS = {
 # Demonstration values for `monitor.py --demo` only. They are not recommendations: a short
 # hold time so the simulator shows a dust alert within minutes.
 DEMO_SYSTEM_SETTINGS = {
+    "max_rooms": SYSTEM_DEFAULTS["max_rooms"],
+    "new_room_hold_s": SYSTEM_DEFAULTS["new_room_hold_s"],
     "dust": {**SYSTEM_DEFAULTS["dust"], "upper_limit": 100, "hold_s": 30,
              "baseline_window_s": 3600, "baseline_min_s": 30},
     "limit_clear": SYSTEM_DEFAULTS["limit_clear"],
@@ -258,6 +263,7 @@ _SYSTEM_KEYS = {"dust": {"upper_limit", "hold_s", "sensitivity_mv_per_mg_m3",
                          "disconnected_below_mv"},
                 "dust_index": {"breakpoints"},
                 "limit_clear": {"margin", "clear_s"}}
+_ROOM_KEYS = {"max_rooms", "new_room_hold_s"}
 _MARGIN_KEYS = {"temp_c", "humidity_pct", "dust_pct"}
 _BREAKPOINT_KEYS = {"c_low", "c_high", "i_low", "i_high", "word"}
 
@@ -287,8 +293,13 @@ def _breakpoints(entries):
 
 def validate_system_settings(data: object) -> None:
     """Dust limit and hold both no_limit, or a limit with a hold time; the index table in order."""
-    if not isinstance(data, dict) or set(data) != set(_SYSTEM_KEYS):
-        raise ValueError("System settings need exactly dust, dust_index and limit_clear.")
+    if not isinstance(data, dict) or set(data) != set(_SYSTEM_KEYS) | _ROOM_KEYS:
+        raise ValueError("System settings need exactly max_rooms, new_room_hold_s, dust, dust_index "
+                         "and limit_clear.")
+    for key in _ROOM_KEYS:
+        value = data[key]
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{key}: write a whole number of 1 or more.")
     for name, keys in _SYSTEM_KEYS.items():
         section = data[name]
         if not isinstance(section, dict) or set(section) != keys:

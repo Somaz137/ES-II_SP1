@@ -183,7 +183,7 @@ def test_system_yaml_without_air_quality_entry_loads():
     from settings import load_system_settings
 
     loaded = load_system_settings(ROOT / "src" / "config" / "system.yaml")
-    assert set(loaded) == {"dust", "dust_index", "limit_clear"}
+    assert set(loaded) == {"max_rooms", "new_room_hold_s", "dust", "dust_index", "limit_clear"}
     assert "levels" not in loaded["dust"]
 
 

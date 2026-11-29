@@ -1,5 +1,10 @@
 # System setup for dust and the air quality index. Not patient limits; not a dashboard control.
 # Loaded and validated once at monitor start; restart to apply edits.
+# Rooms: the most rooms one monitor runs (the admin adds rooms up to this number; raise it only
+# after a speed check of the person detector), and the sustained time (s) in the empty profile of a
+# new room. A new room has no limits, so this time only starts to matter when a limit is added.
+max_rooms: 3
+new_room_hold_s: 60
 # The project supplies no limit values. Set upper_limit and hold_s together, or write
 # no_limit for both to switch the dust alert off. null is not accepted. The hold time is
 # expected to be long (for example tens of minutes), much longer than the temperature hold.

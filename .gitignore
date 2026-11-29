@@ -42,3 +42,6 @@ Thumbs.db
 
 # Person detector model (src/tools/get_person_model.py)
 /src/models/
+
+/src/room-[0-9]*.profile.yaml
+/src/room-demo-[0-9]*.profile.yaml
