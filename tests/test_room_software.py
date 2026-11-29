@@ -271,8 +271,9 @@ def test_acknowledgment_logs_distinct_event(tmp_path):
     room.session.note_acknowledgment()
     room.step(125)
     events = room.store.events()
-    assert [event["kind"] for event in events[:2]] == ["fault_ended", "communication_acknowledged"]
-    assert events[1]["message"] == "Communication alert acknowledged on the dashboard."
+    # The alert ends when contact returns (CR-2); the acknowledgment comes later.
+    assert [event["kind"] for event in events[:2]] == ["communication_acknowledged", "fault_ended"]
+    assert events[0]["message"] == "Communication alert acknowledged on the dashboard."
     room.step(128)
     assert room.kinds().count("communication_acknowledged") == 1
 

@@ -1,5 +1,7 @@
 """Persist operator status and evaluate patient and system limits with a monotonic clock."""
 import math
+import time
+from uuid import uuid4
 
 from air_quality import (GAS_FAULT_CLEAR_READINGS, GAS_FAULT_MESSAGE, GAS_FAULT_READINGS,
                          air_quality_state, dust_index, gas_stuck, index_word)
@@ -22,6 +24,16 @@ def format_duration(seconds):
         parts.append(f"{secs} s")
     return " ".join(parts)
 
+
+# Faults that leave a restored row: fault name -> (row kind, what the row says happened).
+RESTORED_KINDS = {"Communication": ("communication", "No contact"),
+                  "BME680": ("bme680", "BME680 readings missing"),
+                  "Dust": ("dust", "Dust sensor readings missing")}
+RESTORED_MAX = 50
+# Status field that tells how old a fault already was when it was first seen (seconds).
+FAULT_AGE = {"Communication": lambda status: status["last_contact_age_s"],
+             "BME680": lambda status: status["measurement_age_s"],
+             "Dust": lambda status: status["dust"]["age_s"]}
 
 PATIENT = tuple(METRICS)
 
@@ -65,6 +77,20 @@ def describe_profile(profile):
             f"{limits or 'No measurement limits'}. Sustained duration {format_duration(profile['hold_s'])}.")
 
 
+def clock_text(wall):
+    return time.strftime("%H:%M", time.localtime(wall))
+
+
+def whole_minutes(seconds):
+    """A duration for a restored row: whole minutes from one minute on, so the text stays short."""
+    return format_duration(round(seconds / 60) * 60 if seconds >= 60 else seconds)
+
+
+def communication_fault(status):
+    """The communication alert while contact is lost. After contact returns the latch is only a restored row."""
+    return bool(status["communication_alert_active"] and status["communication_timed_out"])
+
+
 def check_state(state, reason, message):
     return {"state": state, "reason": reason, "message": message}
 
@@ -89,6 +115,9 @@ class RoomSession:
         self.last_bme = None
         self.last_dust = None
         self.previous_faults = set()
+        self.fault_started = {}  # fault name -> clock time its quiet period began
+        self.restored = []  # rows that wait for Acknowledge: {kind, text, started_at, restored_at}
+        self.restored_id = None
         self.gas_stuck_count = 0
         self.gas_fault = False
         self.gas_clear_count = 0
@@ -103,6 +132,33 @@ class RoomSession:
         """Record that a person acknowledged the communication alert; logged on the next update."""
         self.pending_events.append(
             ("communication_acknowledged", "Communication alert acknowledged on the dashboard."))
+
+    def acknowledge_restored(self, token):
+        """Clear every restored row when the token is the one published; True when rows were cleared."""
+        if not self.restored or token is None or token != self.restored_id:
+            return False
+        names = ", ".join(row["kind"] for row in self.restored)
+        self.restored, self.restored_id = [], None
+        self.pending_events.append(("restored_acknowledged",
+                                    f"Restored alerts acknowledged on the dashboard: {names}."))
+        return True
+
+    def track_restored(self, faults, status, wall):
+        """Start the clock for a new fault; turn an ended fault into a restored row."""
+        for name in faults - self.previous_faults:
+            age = FAULT_AGE.get(name, lambda _: None)(status)
+            self.fault_started[name] = wall - max(0, age or 0)
+        for name in sorted(self.previous_faults - faults):
+            started = self.fault_started.pop(name, wall)
+            if name in RESTORED_KINDS:
+                kind, what = RESTORED_KINDS[name]
+                self.restored.append({"kind": kind, "started_at": started, "restored_at": wall,
+                                      "text": f"{what} for {whole_minutes(wall - started)} · "
+                                              f"restored {clock_text(wall)}"})
+                self.restored_id = uuid4().hex
+        del self.restored[:-RESTORED_MAX]
+        status["restored"] = list(self.restored)
+        status["restored_id"] = self.restored_id
 
     def alarm_fault_check(self):
         if self.alarm is not None:
@@ -126,7 +182,7 @@ class RoomSession:
         """Decide the level after the limit state is built; send it when due."""
         keys = [(metric, breach["direction"], breach["alert_at"])
                 for metric, breach in sorted(self.breaches.items()) if breach["alert_at"] is not None]
-        fault = bool(status["communication_alert_active"] or status["sensor_alert_active"]
+        fault = bool(communication_fault(status) or status["sensor_alert_active"]
                      or status["dust"]["alert_active"])
         connected = transport is not None and bool(transport.connected)
         level = self.alarm.update(alert_keys=keys, fault_active=fault, connected=connected,
@@ -413,7 +469,7 @@ class RoomSession:
         dust = status["dust"]
 
         faults = {key for key, active_flag in {
-            "Communication": status["communication_alert_active"],
+            "Communication": communication_fault(status),
             "BME680": status["sensor_alert_active"],
             "Dust": dust["alert_active"],
             "Gas sensor": self.gas_fault,
@@ -421,6 +477,7 @@ class RoomSession:
         }.items() if active_flag}
         events += [("fault", f"{name} alert active.") for name in sorted(faults - self.previous_faults)]
         events += [("fault_ended", f"{name} alert cleared.") for name in sorted(self.previous_faults - faults)]
+        self.track_restored(faults, status, wall)
         self.previous_faults = faults
         alerts, pending = self.limit_state(now, wall)
         state, reason, message = self.monitoring_state(profile, profile_error, good, occupancy)

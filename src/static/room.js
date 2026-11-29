@@ -190,10 +190,8 @@ function renderTop(v) {
 
 // ---------- attention panel ----------
 const condition = (e, key) => `${SHORT[key] || e.name} ${e.direction === "low" ? "below" : "above"} ${withUnit(e.limit, key)}`;
-function restoredAt(events) {
-  const found = (events || []).find(e => e.kind === "fault_ended" && e.message.startsWith("Communication"));
-  return found ? " · contact restored " + clock(found.at) : " · contact restored";
-}
+// Faults that ended and wait for Acknowledge: status.restored rows like "No contact for 6 min · restored 14:32".
+const restoredRows = (status, current) => current ? status.restored || [] : [];
 // The dust fault text: a missing sensor (readings below the floor) or readings not arriving.
 function dustFault(dust) {
   return dust?.status === "not_connected" ? `Dust sensor not connected (reading below ${dust.floor_mv}${NB}mV)` : null;
@@ -248,11 +246,12 @@ function renderAttention(v, failed) {
   $("silence").hidden = !token;
   $("silence").elements.token.value = token || "";
 
-  const ack = current && status.communication_alert_id && status.communication_timed_out === false;
+  const restored = restoredRows(status || {}, current);
+  const ack = restored.length > 0 && !!status.restored_id;
   rows.ack.hidden = !ack;
   $("ack").hidden = !ack;
-  $("ack").elements.alert_id.value = ack ? status.communication_alert_id : "";
-  $("att-ack-text").textContent = ack ? "Communication alert" + restoredAt(v.events) : "";
+  $("ack").elements.alert_id.value = ack ? status.restored_id : "";
+  $("att-ack-text").textContent = ack ? restored.map(r => r.text).join(" · ") : "";
 
   const waits = current ? status.limit_pending || [] : [];
   rows.pending.hidden = !waits.length;
@@ -283,7 +282,7 @@ function renderAttention(v, failed) {
   const key = failed ? "failed" : !current ? "stale" : [redKeys.join(), ack ? "ack" : "", waits.map(e => e.metric).join()].join("|");
   if (lastAnnounced !== null && key !== lastAnnounced) {
     $("att-live").textContent = red.length ? "Alerting: " + red.map(t => t.split(" for ")[0]).join("; ") + "." :
-      ack ? "Communication alert to acknowledge." : waits.length ? "Limit breach pending." : lab + ". " + text;
+      ack ? "Restored alerts to acknowledge." : waits.length ? "Limit breach pending." : lab + ". " + text;
   }
   lastAnnounced = key;
 }
@@ -500,7 +499,7 @@ function eventState(v, event, index) {
         (name !== "Communication" && name !== "BME680" && name !== "Gas sensor" && v.status.dust?.alert_active));
       return active ? {tone: "red", text: "Active"} : {text: "Ended"};
     }
-    if (fam === "communication" && newest && v.current && v.status.communication_alert_id && v.status.communication_timed_out === false)
+    if (newest && v.current && restoredRows(v.status, true).some(r => r.kind === name.toLowerCase()))
       return {tone: "amber", text: "To acknowledge", ack: true};
     return {text: "Resolved"};
   }
@@ -649,7 +648,7 @@ function renderSystem(v) {
     `Checks faults every ${timing.fault_check_interval_s} s`);
   const s = h.serial;
   const commAlert = s.communication_alert_active && s.communication_timed_out;
-  const ackDue = current && status.communication_alert_id && status.communication_timed_out === false;
+  const ackDue = current && restoredRows(status, true).some(r => r.kind === "communication");
   pathRow("serial", !known(s) ? "none" : commAlert || s.state === "disconnected" ? "red" : ackDue ? "amber" : s.state === "connected" ? "green" : "none",
     !known(s) ? unknown : commAlert ? "No contact, alert active" : ackDue ? "Connected, alert to acknowledge" : word(s.state).replace(/^./, c => c.toUpperCase()),
     s.last_contact_age_s == null ? "—" : ago(s.last_contact_age_s), s.error || "USB serial from the ESP32");

@@ -521,8 +521,11 @@ def create_app(path=DEFAULT_DB, *, demo=False, online=False, secret=None, tunnel
         status = status if isinstance(status, dict) else {}
         token = request.form.get("alert_id")
         updated = status.get("updated_at")
-        if (not token or token != status.get("communication_alert_id")
-                or status.get("communication_timed_out") is not False
+        # One token clears every restored row; the communication token (latched alert) also works.
+        known = (token == status.get("restored_id")
+                 or (token == status.get("communication_alert_id")
+                     and status.get("communication_timed_out") is False))
+        if (not token or not known
                 or isinstance(updated, bool) or not isinstance(updated, (int, float))
                 or time.time() - updated > effective_timing(status)["status_stale_after_s"]):
             abort(409)

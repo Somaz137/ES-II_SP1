@@ -21,6 +21,7 @@ class Room:
     """Readings through the real state and status record into one session, with a fake alarm link."""
 
     def __init__(self, tmp_path, profile=PROFILE, alarm=False):
+        tmp_path.mkdir(parents=True, exist_ok=True)
         self.store = RoomStore(tmp_path / "room.sqlite3")
         self.store.save_profile(profile)
         self.session = RoomSession(self.store, alarm=AlarmTracker(2, id_prefix="t") if alarm else None)

@@ -101,8 +101,12 @@ def main():
         request = store.read("communication_ack")
         if request != last_ack:
             last_ack = request
-            if request == displayed_alert and state.communication.alert_active and not state.communication.timed_out:
-                session.note_acknowledgment()
+            # One Acknowledge clears every restored row of the room, and the latched communication alert.
+            cleared = session.acknowledge_restored(request)
+            latched = state.communication.alert_active and not state.communication.timed_out
+            if latched and (cleared or request == displayed_alert):
+                if not cleared:
+                    session.note_acknowledgment()
                 return acknowledge_monitoring_communication(state, now)
         return state
 

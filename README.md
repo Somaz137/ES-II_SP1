@@ -166,11 +166,12 @@ The camera interval does not set a capture frame rate or a buffering policy. Tho
 ## Alerts and states
 
 Three alert families stay separate: communication, sensor and limit alerts.
+A fault that ends leaves an amber restored row on the dashboard, with how long it lasted and when it ended. One Acknowledge button clears all restored rows. The rows are kept in the monitor's memory, so a monitor restart removes them.
 Only limit alerts sound the buzzer. Communication, BME680 and dust faults light the LED and show on the dashboard without sound. A patient-profile fault does not light the LED (`room_session.update_alarm`).
 
 | Alert | Starts when | Ends when | Local alarm |
 |---|---|---|---|
-| Communication | No reading, sensor error or dust line for 120 s. The first wait starts when the monitor starts. Alarm replies and BSEC state lines do not count as contact. | A person acknowledges it on the dashboard after contact is back. Contact alone does not end it. The dashboard cannot acknowledge during an outage. | Level 1 (LED). |
+| Communication | No reading, sensor error or dust line for 120 s. The first wait starts when the monitor starts. Alarm replies and BSEC state lines do not count as contact. | Contact returns. The LED goes off at once, and a restored row stays on the dashboard until a person acknowledges it (for example "No contact for 6 min · restored 14:32"). The dashboard cannot acknowledge during an outage. | Level 1 (LED) while contact is lost. |
 | BME680 | 120 s of sensor errors or incomplete readings with no valid reading. Repeated errors do not restart the wait, and one good reading between errors does not stop it. The wait pauses while communication is timed out. Also: no BME680 reading for 120 s while dust lines still arrive. | 3 good readings in a row (`sensor_clear_readings`). An error or an incomplete reading sets the count to zero. | Level 1 (LED). |
 | Dust | 120 s with no dust reading at or above the floor. A voltage below `dust.disconnected_below_mv` (100 mV), a 0 mV record and the board's `dust_input_at_zero` line are not readings. When the last record was below the floor, the page says "Dust sensor not connected". During a communication timeout the dust alert stays off: the communication alert covers it. | 3 dust readings at or above the floor in a row. A record below the floor or an error sets the count to zero. | Level 1 (LED). |
 | Patient profile | The profile file is invalid. Monitoring continues on the last valid profile. | A valid file. | None. Dashboard and event only. |
@@ -231,7 +232,7 @@ Communication details:
 
 - A recognized error line proves communication but gives no fresh measurement.
 - Unreadable or unknown input is ignored. Timeout checks continue.
-- The dashboard shows the acknowledge button only after contact is back and while the monitor status is current. The monitor applies the acknowledgment at its next fault check. The event history records the acknowledgment and the cleared alert as two entries.
+- The dashboard shows the acknowledge button only while a restored row exists and the monitor status is current. The monitor applies the acknowledgment at its next fault check. The event history records the cleared alert (when contact returns) and the acknowledgment as two entries. The same button clears the restored rows of the BME680 and dust alerts.
 - The communication tracker also supports an acknowledgment during an outage. It dismisses the alert and starts another 120 s wait. The dashboard does not offer this. An acknowledgment never changes the real last-contact time.
 - Before the first complete reading, the state has no values and no measurement time. The status is "waiting for the first measurement". Recognized errors change the input status even then. The 120 s communication wait still runs from the start of the monitor.
 - An incomplete reading counts as communication and as a sensor error. The sensor alert still waits the full error time. The dashboard shows the previous values with the time of the last BME680 reading and labels the latest input status. When the monitor status is older than 9 s, it labels the values as retained. It must not show retained values as fresh.
@@ -455,10 +456,10 @@ The BSEC state lines (`bsec_state`, `bsec_state_request`, `bsec_state_restored` 
 The board's `i2c_bus_restarted` line is an error line. The host treats it as a BME680 sensor error, so it starts the sensor-error wait. Three good readings in a row clear it.
 
 Missing communication raises a communication alert.
-Communication recovery clears the timeout but does not dismiss that alert.
-A person must acknowledge the alert on the dashboard after contact recovers.
+Communication recovery ends the alert: the LED goes off, and the dashboard keeps a restored row.
+A person must acknowledge that row on the dashboard.
 The dashboard cannot acknowledge during an outage.
-The monitor applies the acknowledgment at its next fault check. The event history records the acknowledgment and the cleared alert.
+The monitor applies the acknowledgment at its next fault check. The event history records the cleared alert when contact returns, and the acknowledgment later.
 Restarting the program is not a recorded acknowledgment.
 
 Repeated sensor errors do not restart the sensor-error waiting period.
